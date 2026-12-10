@@ -1,0 +1,47 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+
+# Python testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Python build files
+build/
+dist/
+*.egg-info/
+
+# Uploaded documents and temporary files
+uploads/
+temp/
+
+# Local AI model cache
+.fastembed_cache/
+
+# Logs
+*.log
+
+# Next.js and Node.js
+node_modules/
+.next/
+out/
+.vercel/
+*.tsbuildinfo
+
+# IDE settings
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
