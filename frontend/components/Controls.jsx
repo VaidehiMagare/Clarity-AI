@@ -1,3 +1,6 @@
+
+// THEME, UPLOADS & AUTHENTICATION
+
 import { useState, useEffect, useRef } from "react";
 import {
   Sun,

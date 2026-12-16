@@ -1,3 +1,6 @@
+
+// CHATS AND CITATIONS
+
 import { useState, useRef, useEffect } from "react";
 import {
   Layers,
@@ -34,7 +37,7 @@ export function Welcome({ person, docs, scope, ask, children, reset }) {
           ? "This upload is a preview. Choose a sample PDF to try chat."
           : sample.length
             ? "What would you like to know about your documents?"
-            : "Reset the demo to explore the three sample documents."}
+            : "Upload a PDF here or switch to Sample chat for demo answers."}
       </p>
       {children}
       {prompts.length > 0 ? (
@@ -61,7 +64,7 @@ export function Welcome({ person, docs, scope, ask, children, reset }) {
         </div>
       ) : (
         <button className="link" onClick={reset}>
-          {sample.length ? "Ask all sample documents" : "Reset demo"}
+          {sample.length ? "Ask all sample documents" : "Upload PDF"}
         </button>
       )}
     </section>
@@ -104,7 +107,7 @@ export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
         placeholder={
           docs.length
             ? "Ask a question about your documents…"
-            : "Select or restore a sample PDF to ask a question"
+            : "Upload a PDF to get started"
         }
         disabled={!docs.length}
         maxLength={1500}

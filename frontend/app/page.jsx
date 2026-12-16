@@ -32,16 +32,60 @@ import { Composer, Welcome, Thread, Sources } from "../components/Chat";
 export default function Workspace() {
   const [dark, setDark] = useState(false);
   const [user, setUser] = useState("Vaidehi Magare");
-  const [docs, setDocs] = useState(samples);
-  const [scope, setScope] = useState("all");
+  // const [docs, setDocs] = useState(samples);
+  // const [scope, setScope] = useState("all");
+
+  // Each conversation maintains its own documents and messages.
+const [chats, setChats] = useState([
+  {
+    id: "demo",
+    docs: samples,
+    scope: "all",
+    messages: [],
+    selection: null,
+  },
+]);
+
+// Identify the conversation currently displayed.
+const [activeId, setActiveId] = useState("demo");
+
+const active = chats.find((chat) => chat.id === activeId);
+
+const { docs, scope, messages, selection } = active;
+
+// Update a particular field of the active conversation.
+function updateField(field, value) {
+  setChats((previous) =>
+    previous.map((chat) => {
+      if (chat.id !== activeId) return chat;
+
+      const next =
+        typeof value === "function"
+          ? value(chat[field])
+          : value;
+
+      return {
+        ...chat,
+        [field]: next,
+      };
+    }),
+  );
+}
+
+// Preserve the existing setter names used throughout the application.
+const setDocs = (value) => updateField("docs", value);
+const setScope = (value) => updateField("scope", value);
+const setMessages = (value) => updateField("messages", value);
+const setSelection = (value) => updateField("selection", value);
+
   const [filter, setFilter] = useState(null);
   const [collapsed, collapse] = useState(false);
   const [mobile, openMobile] = useState(false);
   const [modal, setModal] = useState("");
   const [target, setTarget] = useState(null);
-  const [messages, setMessages] = useState([]);
+
   const [drawer, setDrawer] = useState(false);
-  const [selection, setSelection] = useState(null);
+
   const [session, newSession] = useState(0);
   const [toast, notify] = useState("");
   const timer = useRef(null);
@@ -81,15 +125,57 @@ export default function Workspace() {
     setDrawer(false);
     newSession((n) => n + 1);
   }
-  function reset() {
-    clearChat();
-    setDocs(samples);
-    setScope("all");
-    setFilter(null);
-    openMobile(false);
-    close();
-    notify("");
+  // Switch to an existing conversation or create a new one.
+function switchChat(id) {
+  // Prevent switching while an answer is streaming.
+  if (busy) return;
+
+  if (id === "new") {
+    id = crypto.randomUUID();   // generates a unique identifier for each conversation
+
+    setChats((previous) => [
+      ...previous,
+      {
+        id,
+        docs: [],
+        scope: "all",
+        messages: [],
+        selection: null,
+      },
+    ]);
   }
+
+  setActiveId(id);
+  setFilter(null);
+  setDrawer(false);
+
+  // Reset the question input when switching conversations.
+  newSession((n) => n + 1);
+
+  close();
+}
+
+function reset() {
+  clearInterval(timer.current);
+
+  setChats([
+    {
+      id: "demo",
+      docs: samples,
+      scope: "all",
+      messages: [],
+      selection: null,
+    },
+  ]);
+
+  setActiveId("demo");
+  setDrawer(false);
+  newSession((n) => n + 1);
+  setFilter(null);
+  openMobile(false);
+  close();
+  notify("");
+}
   function select(id) {
     setScope(id);
     openMobile(false);
@@ -237,10 +323,27 @@ export default function Workspace() {
                 <X />
               </IconButton>
             </header>
-            <button className="primary" onClick={upload}>
-              <Upload />
-              Upload PDF
-            </button>
+            <select
+  className="search"
+  aria-label="Current chat"
+  value={activeId}
+  disabled={busy}
+  onChange={(e) => switchChat(e.target.value)}
+>
+  {chats.map((chat, i) => (                               //  For every conversation in our array, React creates a corresponding selectable option. Whenever we create a conversation, React automatically updates the dropdown.
+
+    <option key={chat.id} value={chat.id}>
+      {i === 0 ? "Sample chat" : "Chat " + (i + 1)}
+    </option>
+  ))}
+
+  <option value="new">+ New chat</option>
+</select>
+
+<button className="primary" onClick={upload}>
+  <Upload />
+  Upload PDF
+</button>
             <div className="docHead row between">
               {filter === null ? (
                 <h2>
@@ -357,11 +460,11 @@ export default function Workspace() {
                 </button>
               </div>
               <div className="row toolbar">
-                {messages.length > 0 && (
-                  <IconButton label="New chat" onClick={() => setModal("new")}>
-                    <SquarePen />
-                  </IconButton>
-                )}
+                {!busy && (
+  <IconButton label="New chat" onClick={() => setModal("new")}>
+    <SquarePen />
+  </IconButton>
+)}
                 {theme}
                 <span className="divider" />
                 <button
@@ -385,10 +488,10 @@ export default function Workspace() {
                       scope={scope}
                       ask={ask}
                       reset={() =>
-                        ready.some((d) => d.sections)
-                          ? select("all")
-                          : setModal("reset")
-                      }
+  ready.some((d) => d.sections)
+    ? select("all")
+    : upload()
+}   // This allows a fresh conversation to open the upload dialog instead of prompting the user to reset the entire workspace.
                     >
                       {composer}
                     </Welcome>
@@ -499,33 +602,33 @@ export default function Workspace() {
               </button>
             </Dialog>
           )}
-          {modal === "new" && (
-            <Dialog title="Start a new chat?" close={close}>
-              <p>
-                This clears the conversation. Your document selection will stay
-                the same.
-              </p>
-              <div className="row">
-                <button className="secondary" onClick={close}>
-                  Cancel
-                </button>
-                <button
-                  className="primary"
-                  onClick={() => {
-                    clearChat();
-                    close();
-                  }}
-                >
-                  Start new chat
-                </button>
-              </div>
-            </Dialog>
-          )}
+
+            {modal === "new" && (
+  <Dialog title="Start a new chat?" close={close}>
+    <p>
+      Your current chat stays available in the sidebar until you reload.
+    </p>
+
+    <div className="row">
+      <button className="secondary" onClick={close}>
+        Cancel
+      </button>
+
+      <button
+        className="primarready.some((d) => d.sections)y"
+        onClick={() => switchChat("new")}
+      >
+        Start new chat
+      </button>
+    </div>
+  </Dialog>
+)}
+
           {modal === "reset" && (
             <Dialog title="Reset demo?" close={close}>
               <p>
-                Clear this chat and local uploads, then restore the three sample
-                PDFs.
+                Clear all chats and local uploads, then restore the three sample
+PDFs.
               </p>
               <div className="row">
                 <button className="secondary" onClick={close}>

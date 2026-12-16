@@ -1,4 +1,7 @@
 // A folded page and the negative space between its two faces form the mark.
+
+// LOGO AND ILLUSTRATIONS
+
 export function Logo({ size = 34 }) {
   return (
     <svg

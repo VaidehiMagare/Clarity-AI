@@ -1,5 +1,8 @@
 // Only these fictional excerpts can produce answers. Replace this module
 // with an API adapter when the document and chat routes are available.
+
+//  SAMPLE DOCUMENTS & RESPONSES
+
 export const samples = [
   {
     id: "review",
