@@ -32,53 +32,31 @@ import { Composer, Welcome, Thread, Sources } from "../components/Chat";
 export default function Workspace() {
   const [dark, setDark] = useState(false);
   const [user, setUser] = useState("Vaidehi Magare");
-  // const [docs, setDocs] = useState(samples);
-  // const [scope, setScope] = useState("all");
+  // Files belong to the workspace. Each chat remembers its own question scope.
+  const [docs, setDocs] = useState(samples);
+  const uploadCounter = useRef(0);
+  const [chats, setChats] = useState([blankChat("demo")]);
+  const [activeId, setActiveId] = useState("demo");
+  const active = chats.find((chat) => chat.id === activeId);
+  const { scope, messages, selection } = active;
+  const [filter, setFilter] = useState("");
 
-  // Each conversation maintains its own documents and messages.
-const [chats, setChats] = useState([
-  {
-    id: "demo",
-    docs: samples,
-    scope: "all",
-    messages: [],
-    selection: null,
-  },
-]);
-
-// Identify the conversation currently displayed.
-const [activeId, setActiveId] = useState("demo");
-
-const active = chats.find((chat) => chat.id === activeId);
-
-const { docs, scope, messages, selection } = active;
-
-// Update a particular field of the active conversation.
-function updateField(field, value) {
-  setChats((previous) =>
-    previous.map((chat) => {
+  function blankChat(id) {
+    return { id, title: "", scope: "all", messages: [], selection: null };
+  }
+  function titleOf(chat) {
+    return chat.title || chat.messages[0]?.q || (chat.id === "demo" ? "Sample chat" : "New chat");
+  }
+  function updateField(key, value) {
+    setChats((prev) => prev.map((chat) => {
       if (chat.id !== activeId) return chat;
-
-      const next =
-        typeof value === "function"
-          ? value(chat[field])
-          : value;
-
-      return {
-        ...chat,
-        [field]: next,
-      };
-    }),
-  );
-}
-
-// Preserve the existing setter names used throughout the application.
-const setDocs = (value) => updateField("docs", value);
-const setScope = (value) => updateField("scope", value);
-const setMessages = (value) => updateField("messages", value);
-const setSelection = (value) => updateField("selection", value);
-
-  const [filter, setFilter] = useState(null);
+      const next = typeof value === "function" ? value(chat[key]) : value;
+      return { ...chat, [key]: next };
+    }));
+  }
+  const setScope = (value) => updateField("scope", value);
+  const setMessages = (value) => updateField("messages", value);
+  const setSelection = (value) => updateField("selection", value);
   const [collapsed, collapse] = useState(false);
   const [mobile, openMobile] = useState(false);
   const [modal, setModal] = useState("");
@@ -108,7 +86,7 @@ const setSelection = (value) => updateField("selection", value);
       if (e.key === "Escape" && !modal) {
         openMobile(false);
         setDrawer(false);
-        setFilter(null);
+        setFilter("");
       }
     };
     window.addEventListener("keydown", escape);
@@ -118,77 +96,62 @@ const setSelection = (value) => updateField("selection", value);
   function close() {
     setModal("");
   }
-  function clearChat() {
-    clearInterval(timer.current);
-    setMessages([]);
-    setSelection(null);
+  function switchChat(id) {
+    if (busy) return;
+    if (id === "new") {
+      id = crypto.randomUUID();
+      const next = blankChat(id);
+      setChats((prev) => [next, ...prev]);
+    }
+    setActiveId(id);
+    setFilter("");
     setDrawer(false);
-    newSession((n) => n + 1);
-  }
-  // Switch to an existing conversation or create a new one.
-function switchChat(id) {
-  // Prevent switching while an answer is streaming.
-  if (busy) return;
-
-  if (id === "new") {
-    id = crypto.randomUUID();   // generates a unique identifier for each conversation
-
-    setChats((previous) => [
-      ...previous,
-      {
-        id,
-        docs: [],
-        scope: "all",
-        messages: [],
-        selection: null,
-      },
-    ]);
-  }
-
-  setActiveId(id);
-  setFilter(null);
-  setDrawer(false);
-
-  // Reset the question input when switching conversations.
-  newSession((n) => n + 1);
-
-  close();
-}
-
-function reset() {
-  clearInterval(timer.current);
-
-  setChats([
-    {
-      id: "demo",
-      docs: samples,
-      scope: "all",
-      messages: [],
-      selection: null,
-    },
-  ]);
-
-  setActiveId("demo");
-  setDrawer(false);
-  newSession((n) => n + 1);
-  setFilter(null);
-  openMobile(false);
-  close();
-  notify("");
-}
-  function select(id) {
-    setScope(id);
     openMobile(false);
-    setFilter(null);
+    newSession((n) => n + 1);
+    close();
   }
+
+  function deleteChat() {
+    const remaining = chats.filter((chat) => chat.id !== target.id);
+    if (!remaining.length) remaining.push(blankChat(crypto.randomUUID()));
+    setChats(remaining);
+    if (activeId === target.id) switchChat(remaining[0].id);
+    close();
+    setTarget(null);
+  }
+
+  function reset() {
+    clearInterval(timer.current);
+    setDocs(samples);
+    setTarget(null);
+    setChats([blankChat("demo")]);
+    setActiveId("demo");
+    setDrawer(false);
+    setFilter("");
+    openMobile(false);
+    newSession((n) => n + 1);
+    close();
+    notify("");
+  }
+
+  // "all" includes future uploads. An array pins this chat to exact file IDs.
+  const subset = scope === "all" ? ready : ready.filter((doc) => scope.includes(doc.id));
+
+  function togglePdf(id) {
+    const ids = subset.map((doc) => doc.id);
+    setScope(ids.includes(id) ? ids.filter((key) => key !== id) : [...ids, id]);
+  }
+
   function add(file) {
     close();
-    setFilter(null);
-    collapse(false);
-    if (window.matchMedia("(max-width: 960px)").matches) openMobile(true);
-    const id = String(Date.now());
-    setDocs((prev) => [{ id, name: file.name, status: "PENDING" }, ...prev]);
-    // Keep no file contents. A final marker is just a preview check.
+    setDrawer("files");
+    const id = crypto.randomUUID();
+    const number = ++uploadCounter.current;
+    setDocs((prev) => {
+      const name = file.name + " · Upload " + number;
+      return [{ id, name, number, file, origin: activeId, status: "PENDING" }, ...prev];
+    });
+    // Update by file ID even when the user has switched chats.
     function update(status) {
       setDocs((prev) =>
         prev.map((doc) => (doc.id === id ? { ...doc, status } : doc)),
@@ -210,19 +173,21 @@ function reset() {
   }
   function remove() {
     setDocs((prev) => prev.filter((doc) => doc.id !== target.id));
-    if (scope === target.id) setScope("all");
-    clearChat();
+    setChats((prev) => prev.map((chat) =>
+      chat.scope === "all" ? chat : {
+        ...chat, scope: chat.scope.filter((id) => id !== target.id),
+      }
+    ));
+    setTarget(null);
     close();
-    notify("Removed from this demo.");
+    notify("PDF removed from all chats. Messages kept.");
   }
   function openSource(message, index) {
     setSelection({ message, index });
-    setDrawer(true);
+    setDrawer("sources");
   }
   function ask(q) {
-    if (busy) return;
-    const subset =
-      scope === "all" ? ready : ready.filter((d) => d.id === scope);
+    if (busy || !subset.length) return;
     const result = answerQuestion(q, subset);
     const reply = { q, ...result };
     setDrawer(false);
@@ -266,7 +231,9 @@ function reset() {
     <Composer
       key={session}
       scope={scope}
-      select={select}
+      select={setScope}
+      togglePdf={togglePdf}
+      subset={subset}
       docs={ready}
       upload={upload}
       busy={busy}
@@ -274,8 +241,8 @@ function reset() {
       stop={stop}
     />
   );
-  const matches = docs.filter((d) =>
-    d.name.toLowerCase().includes((filter || "").toLowerCase()),
+  const matches = chats.filter((chat) =>
+    titleOf(chat).toLowerCase().includes(filter.trim().toLowerCase()),
   );
   const initials = user
     .split(/\s+/)
@@ -292,7 +259,7 @@ function reset() {
           {mobile && (
             <button
               className="shade mobile"
-              aria-label="Dismiss documents"
+              aria-label="Dismiss chats"
               onClick={() => openMobile(false)}
             />
           )}
@@ -323,101 +290,37 @@ function reset() {
                 <X />
               </IconButton>
             </header>
-            <select
-  className="search"
-  aria-label="Current chat"
-  value={activeId}
-  disabled={busy}
-  onChange={(e) => switchChat(e.target.value)}
->
-  {chats.map((chat, i) => (                               //  For every conversation in our array, React creates a corresponding selectable option. Whenever we create a conversation, React automatically updates the dropdown.
-
-    <option key={chat.id} value={chat.id}>
-      {i === 0 ? "Sample chat" : "Chat " + (i + 1)}
-    </option>
-  ))}
-
-  <option value="new">+ New chat</option>
-</select>
-
-<button className="primary" onClick={upload}>
-  <Upload />
-  Upload PDF
-</button>
+            <button className="primary" disabled={busy} onClick={() => switchChat("new")}>
+              <SquarePen /> New chat
+            </button>
             <div className="docHead row between">
-              {filter === null ? (
-                <h2>
-                  Documents <small>{docs.length}</small>
-                </h2>
-              ) : (
-                <input
-                  className="search"
-                  autoFocus
-                  aria-label="Search documents"
-                  placeholder="Search PDFs"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                />
-              )}
-              <IconButton
-                label={filter === null ? "Search documents" : "Clear search"}
-                onClick={() => setFilter(filter === null ? "" : null)}
-              >
-                {filter === null ? <Search /> : <X />}
-              </IconButton>
+              <h2>Chats <small>{chats.length}</small></h2>
+              <Search size={16} aria-hidden="true" />
             </div>
-            <div className="documents">
-              {!matches.length && (
-                <p className="none">
-                  {docs.length
-                    ? "No matching PDFs."
-                    : "Upload a PDF to get started."}
-                </p>
-              )}
-              {matches.map((d) => (
-                <div
-                  key={d.id}
-                  className={"doc row" + (scope === d.id ? " selected" : "")}
-                >
-                  <button
-                    className="fileBtn row"
-                    aria-pressed={d.id === scope}
-                    onClick={() => {
-                      if (d.status === "PROCESSED")
-                        select(scope === d.id ? "all" : d.id);
-                      else {
-                        setTarget(d);
-                        setModal("file");
-                      }
-                    }}
-                  >
-                    <Pdf />
-                    <span className="meta">
-                      <b className="ellipsis" title={d.name}>
-                        {d.name}
-                      </b>
-                      <span className="row detail">
-                        {d.pages ? d.pages + " pages" : "Local demo"}
-                        <span className={"status " + d.status}>
-                          {d.status === "PROCESSED"
-                            ? "Processed"
-                            : d.status.toLowerCase()}
-                        </span>
-                      </span>
-                    </span>
+            <input className="search" type="search" placeholder="Search chats"
+              aria-label="Search chats" value={filter}
+              onChange={(e) => setFilter(e.target.value)} />
+            <nav className="documents chatList" aria-label="Conversations">
+              {!matches.length && <p className="none">No matching chats.</p>}
+              {matches.map((chat) => (
+                <div key={chat.id} className={"doc row" + (chat.id === activeId ? " selected" : "")}>
+                  <button className="fileBtn row" disabled={busy}
+                    aria-current={chat.id === activeId ? "page" : undefined}
+                    onClick={() => switchChat(chat.id)}>
+                    <MessageSquareText size={17} />
+                    <span className="ellipsis" title={titleOf(chat)}>{titleOf(chat)}</span>
                   </button>
-                  <IconButton
-                    label={"Options for " + d.name}
-                    onClick={() => {
-                      setTarget(d);
-                      setModal("file");
-                    }}
-                  >
-                    <Ellipsis />
-                  </IconButton>
+                  {!busy && (
+                    <IconButton label={"Manage " + titleOf(chat)} onClick={() => {
+                      setTarget(chat);
+                      setModal("manage");
+                    }}>
+                      <Ellipsis />
+                    </IconButton>
+                  )}
                 </div>
               ))}
-            </div>
+            </nav>
             <button className="guide row" onClick={help}>
               <CircleHelp />
               How to use ClarityAI
@@ -435,7 +338,7 @@ function reset() {
             <header className="top row between">
               <div className="row title">
                 <IconButton
-                  label="Open documents"
+                  label="Open chats"
                   className="icon mobile"
                   onClick={() => {
                     openMobile(true);
@@ -460,19 +363,17 @@ function reset() {
                 </button>
               </div>
               <div className="row toolbar">
-                {!busy && (
-  <IconButton label="New chat" onClick={() => setModal("new")}>
-    <SquarePen />
-  </IconButton>
-)}
                 {theme}
                 <span className="divider" />
-                <button
-                  className="row panelBtn"
-                  aria-label="Sources"
-                  aria-expanded={drawer}
-                  onClick={() => setDrawer(!drawer)}
-                >
+                <button className="row panelBtn" aria-label="Files"
+                  aria-expanded={drawer === "files"}
+                  onClick={() => setDrawer(drawer === "files" ? false : "files")}>
+                  <Upload />
+                  <span>Files ({docs.length})</span>
+                </button>
+                <button className="row panelBtn" aria-label="Sources"
+                  aria-expanded={drawer === "sources"}
+                  onClick={() => setDrawer(drawer === "sources" ? false : "sources")}>
                   <PanelRight />
                   <span>Sources</span>
                 </button>
@@ -484,14 +385,10 @@ function reset() {
                   <div className="home">
                     <Welcome
                       person={user}
-                      docs={ready}
-                      scope={scope}
+                      docs={subset}
+                      hasFiles={ready.length > 0}
                       ask={ask}
-                      reset={() =>
-  ready.some((d) => d.sections)
-    ? select("all")
-    : upload()
-}   // This allows a fresh conversation to open the upload dialog instead of prompting the user to reset the entire workspace.
+                      reset={() => ready.length ? setScope("all") : upload()}
                     >
                       {composer}
                     </Welcome>
@@ -508,14 +405,51 @@ function reset() {
                 <>
                   <button
                     className="shade drawerShade"
-                    aria-label="Dismiss sources"
+                    aria-label="Dismiss panel"
                     onClick={() => setDrawer(false)}
                   />
-                  <Sources
-                    selection={busy ? null : selection}
-                    close={() => setDrawer(false)}
-                    choose={(index) => openSource(selection.message, index)}
-                  />
+                  {drawer === "files" ? (
+                    <aside className="sources sharedFiles" aria-label="Shared files">
+                      <header className="row between">
+                        <h2>Files <small>{docs.length}</small></h2>
+                        <IconButton label="Close files" onClick={() => setDrawer(false)}><X /></IconButton>
+                      </header>
+                      <p>Shared across all chats until reload. Tick PDFs to set this chat’s references. Numbers show upload order.</p>
+                      <button className="primary" onClick={upload}><Upload /> Upload PDF</button>
+                      <button className="secondary" aria-pressed={scope === "all"}
+                        onClick={() => setScope("all")}>
+                        {scope === "all" && <Check />} All documents
+                      </button>
+                      {!docs.length && <p>No files yet.</p>}
+                      {docs.map((d) => (
+                        <div className={"doc row" + (scope !== "all" && scope.includes(d.id) ? " selected" : "")} key={d.id}>
+                          <input type="checkbox" className="pdfCheck"
+                            aria-label={"Include " + d.name}
+                            checked={subset.some((doc) => doc.id === d.id)}
+                            disabled={d.status !== "PROCESSED"}
+                            onChange={() => togglePdf(d.id)} />
+                          <button className="fileBtn row" onClick={() => {
+                            setTarget(d);
+                            setModal("file");
+                          }}>
+                            <Pdf />
+                            <span className="meta">
+                              <b className="ellipsis" title={d.name}>{d.file?.name || d.name}</b>
+                              <span className="row detail">
+                                {d.file ? "Upload " + d.number : d.pages + " pages"}
+                                <span className={"status " + d.status}>{d.status.toLowerCase()}</span>
+                              </span>
+                              {d.file && <small>{d.origin === activeId ? "Added here" : "Shared upload"}</small>}
+                            </span>
+                          </button>
+                        </div>
+                      ))}
+                    </aside>
+                  ) : (
+                    <Sources selection={busy ? null : selection}
+                      close={() => setDrawer(false)}
+                      choose={(index) => openSource(selection.message, index)} />
+                  )}
                 </>
               )}
             </div>
@@ -536,18 +470,19 @@ function reset() {
                     ? "This PDF looks incomplete. Remove it and try another file."
                     : "Local upload. Processing is simulated. The demo can’t read the contents of your PDF."}
               </p>
+              {target.file && (
+                <button className="secondary" onClick={() => {
+                  const url = URL.createObjectURL(target.file);
+                  window.open(url, "_blank", "noopener,noreferrer");
+                  setTimeout(() => URL.revokeObjectURL(url), 60000);
+                }}>Open original PDF</button>
+              )}
               {target.sections && (
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    select(target.id);
-                    clearChat();
-                    close();
-                  }}
-                >
-                  <MessageSquareText />
-                  Start chat with this PDF
-                </button>
+                <button className="secondary" onClick={() => {
+                  setScope([target.id]);
+                  setDrawer(false);
+                  close();
+                }}>Use only this sample in this chat</button>
               )}
               <button
                 className="secondary danger"
@@ -561,8 +496,8 @@ function reset() {
           {modal === "delete" && (
             <Dialog title="Remove this PDF?" close={close}>
               <p>
-                Remove {target.name} from this demo and clear the current chat?
-                Your original file stays on your device.
+                Remove {target.name} from all chats? Existing answers and citations
+                stay in the conversation. Your original file stays on your device.
               </p>
               <div className="row">
                 <button className="secondary" onClick={close}>
@@ -578,8 +513,8 @@ function reset() {
             <Dialog title="Explore ClarityAI" close={close}>
               <div className="instructions">
                 <p>
-                  <strong>1. Choose a document.</strong> Select a PDF in the
-                  sidebar or keep All documents to search all three samples.
+                  <strong>1. Open Files.</strong> All chats share one library.
+                  Tick the PDFs for this chat, or use All documents to include future uploads too.
                 </p>
                 <p>
                   <strong>2. Ask a question.</strong> Try a suggestion or ask
@@ -603,26 +538,30 @@ function reset() {
             </Dialog>
           )}
 
-            {modal === "new" && (
-  <Dialog title="Start a new chat?" close={close}>
-    <p>
-      Your current chat stays available in the sidebar until you reload.
-    </p>
-
-    <div className="row">
-      <button className="secondary" onClick={close}>
-        Cancel
-      </button>
-
-      <button
-        className="primarready.some((d) => d.sections)y"
-        onClick={() => switchChat("new")}
-      >
-        Start new chat
-      </button>
-    </div>
-  </Dialog>
-)}
+          {modal === "manage" && (
+            <Dialog title="Manage chat" close={close}>
+              <form onSubmit={(event) => {
+                event.preventDefault();
+                const title = event.currentTarget.elements.chatTitle.value.trim();
+                if (!title) return;
+                setChats((prev) => prev.map((c) => c.id === target.id ? { ...c, title } : c));
+                close();
+              }}>
+                <input className="search" name="chatTitle" aria-label="Chat title"
+                  required maxLength={80} defaultValue={titleOf(target).slice(0, 80)} />
+                <button type="submit" className="secondary">Save name</button>
+              </form>
+              <button className="secondary danger" onClick={() => setModal("deleteChat")}>
+                <Trash2 /> Delete chat
+              </button>
+            </Dialog>
+          )}
+          {modal === "deleteChat" && (
+            <Dialog title="Delete chat?" close={close}>
+              <p>Delete “{titleOf(target)}” and its messages? All PDFs will stay in Files.</p>
+              <button className="primary red" onClick={deleteChat}>Confirm deletion</button>
+            </Dialog>
+          )}
 
           {modal === "reset" && (
             <Dialog title="Reset demo?" close={close}>

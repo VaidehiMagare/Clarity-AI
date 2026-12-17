@@ -87,12 +87,7 @@ export function Upload({ documents, add, close }) {
     if (!files.length) return;
     if (files.length > 1) return setError("Select one PDF at a time.");
     const file = files[0];
-    if (
-      documents.some(
-        (doc) => doc.name.toLowerCase() === file.name.toLowerCase(),
-      )
-    )
-      return setError("A file with this name is already in your list.");
+    // The workspace assigns a unique ID even when a filename repeats.
     try {
       const problem = await checkFile(file);
       if (problem) return setError(problem);

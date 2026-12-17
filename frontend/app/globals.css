@@ -1147,3 +1147,26 @@ dialog::backdrop,
     max-width: 35vw;
   }
 }
+
+.chatList { margin-top: 12px; }
+.chatList .fileBtn, .sharedFiles .fileBtn { min-width: 0; }
+.chatList .fileBtn svg { flex-shrink: 0; }
+.chatList .selected { color: var(--accent); }
+.sharedFiles .primary, .sharedFiles .secondary { width: 100%; margin-bottom: 12px; }
+.sharedFiles .secondary[aria-pressed="true"] { color: var(--accent); }
+.sharedFiles small { color: var(--muted); }
+@media (max-width: 410px) {
+  .top .badge, .toolbar .divider { display: none; }
+  .top .toolbar { gap: 2px; }
+}
+
+/* Reference selection is shared by the picker and the Files panel. */
+.scopeList { max-height: min(300px, 38dvh); }
+.scopeList .clearPdfs { width: auto; color: var(--accent); }
+.pdfOption { padding: 9px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+.pdfOption span { overflow-wrap: anywhere; }
+.pdfOption:hover { background: var(--hover); }
+.pdfCheck { accent-color: var(--accent); width: 16px; height: 16px; flex: none; cursor: pointer; }
+.pdfCheck:disabled { cursor: default; }
+.scopeList .donePdfs { text-align: center; color: var(--accent); background: var(--tint); font-weight: 600; }
+.scopeList .donePdfs:disabled { opacity: .5; }

@@ -25,6 +25,12 @@ export const samples = [
         answer:
           "Customer retention improved from 89% to 94%. Customers also started using the product two days sooner.",
       },
+      {
+        page: 12,
+        title: "Original pilot plan",
+        quote: "The Q3 plan calls for a pilot with five enterprise customers.",
+        answer: "The original Q3 plan proposed five enterprise customers for the pilot.",
+      },
     ],
     prompts: [
       "Summarize the Q3 business review",
@@ -93,6 +99,21 @@ export const samples = [
 export function answerQuestion(question, documents) {
   const q = question.trim().toLowerCase();
   const result = [];
+  // A scripted two-document example for the demo, independent of real uploads.
+  if (/pilot/.test(q) && /chang|compar|original|previous|old/.test(q)) {
+    const review = documents.find((doc) => doc.id === "review");
+    const roadmap = documents.find((doc) => doc.id === "roadmap");
+    if (!review || !roadmap) {
+      return { text: "I don’t know. Select All documents with both the Q3 review and roadmap available.", sources: [] };
+    }
+    return {
+      text: "The Q3 plan proposed five enterprise customers.\n\nThe October roadmap increased the pilot to ten, doubling the planned group.",
+      sources: [
+        { ...review.sections[2], name: review.name, id: review.id },
+        { ...roadmap.sections[0], name: roadmap.name, id: roadmap.id },
+      ],
+    };
+  }
   const summary = /summari[zs]e|summary|overview|key takeaways|highlights/.test(
     q,
   );

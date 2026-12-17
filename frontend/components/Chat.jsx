@@ -14,15 +14,14 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   Map,
-  FileText,
   X,
 } from "lucide-react";
 import { IconButton } from "./Controls";
 import { Wave, Logo } from "./Artwork";
 
-export function Welcome({ person, docs, scope, ask, children, reset }) {
+export function Welcome({ person, docs, hasFiles, ask, children, reset }) {
   const sample = docs.filter((d) => d.sections);
-  const selected = docs.find((doc) => doc.id === scope);
+  const selected = docs.length === 1 ? docs[0] : null;
   const prompts = selected
     ? (selected.prompts || []).map((text) => ({ text, id: selected.id }))
     : sample.map((d) => ({ text: d.prompts[0], id: d.id }));
@@ -33,11 +32,11 @@ export function Welcome({ person, docs, scope, ask, children, reset }) {
         Hello, <span>{person.split(" ")[0]}</span>
       </h1>
       <p>
-        {selected && !selected.sections
-          ? "This upload is a preview. Choose a sample PDF to try chat."
-          : sample.length
-            ? "What would you like to know about your documents?"
-            : "Upload a PDF here or switch to Sample chat for demo answers."}
+        {sample.length
+          ? "What would you like to know about your documents?"
+          : docs.length
+            ? "These uploads are previews. Select a sample PDF to try chat."
+            : hasFiles ? "Select a PDF below to start asking questions." : "Upload a PDF for preview or reset the demo to restore samples."}
       </p>
       {children}
       {prompts.length > 0 ? (
@@ -64,19 +63,21 @@ export function Welcome({ person, docs, scope, ask, children, reset }) {
         </div>
       ) : (
         <button className="link" onClick={reset}>
-          {sample.length ? "Ask all sample documents" : "Upload PDF"}
+          {hasFiles ? "Use all documents" : "Upload PDF"}
         </button>
       )}
     </section>
   );
 }
 
-export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
+export function Composer({ docs, scope, select, togglePdf, subset, upload, busy, ask, stop }) {
   const [question, setQuestion] = useState("");
   const [open, setOpen] = useState(false);
   const anchor = useRef(null);
   const field = useRef(null);
-  const selected = docs.find((d) => d.id === scope);
+  const summary = scope === "all" ? "All documents"
+    : subset.length === 0 ? "Choose PDFs"
+    : subset.length === 1 ? subset[0].name : subset.length + " PDFs selected";
   useEffect(() => {
     function outside(e) {
       if (!anchor.current?.contains(e.target)) setOpen(false);
@@ -85,7 +86,7 @@ export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
     return () => document.removeEventListener("pointerdown", outside);
   }, []);
   function submit() {
-    if (!busy && question.trim() && docs.length) {
+    if (!busy && question.trim() && subset.length) {
       ask(question.trim());
       setQuestion("");
     }
@@ -106,10 +107,10 @@ export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
         onChange={(e) => setQuestion(e.target.value)}
         placeholder={
           docs.length
-            ? "Ask a question about your documents…"
+            ? (subset.length ? "Ask a question about your documents…" : "Select at least one PDF below")
             : "Upload a PDF to get started"
         }
-        disabled={!docs.length}
+        disabled={!subset.length}
         maxLength={1500}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -139,29 +140,30 @@ export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
             >
               <Layers />
               <span className="ellipsis">
-                {selected?.name || "All documents"}
+                {summary}
               </span>
               <ChevronDown />
             </button>
             {open && (
-              <div className="scopeList">
-                <small>Ask questions about</small>
-                {[{ id: "all", name: "All documents" }, ...docs].map((doc) => (
-                  <button
-                    type="button"
-                    className="row"
-                    key={doc.id}
-                    onClick={() => {
-                      select(doc.id);
-                      setOpen(false);
-                      field.current.focus();
-                    }}
-                  >
-                    {doc.id === "all" ? <Layers /> : <FileText />}
-                    <span className="ellipsis">{doc.name}</span>
-                    {scope === doc.id && <Check />}
-                  </button>
+              <div className="scopeList" role="group" aria-label="PDF references">
+                <div className="row between">
+                  <small>{subset.length} of {docs.length} selected</small>
+                  <button type="button" className="clearPdfs" onClick={() => select([])}>Clear</button>
+                </div>
+                <button type="button" className="row" aria-pressed={scope === "all"}
+                  onClick={() => select("all")}>
+                  <Layers /><span>All documents</span>{scope === "all" && <Check />}
+                </button>
+                {docs.map((doc) => (
+                  <label className="row pdfOption" key={doc.id}>
+                    <input type="checkbox" className="pdfCheck"
+                      checked={subset.some((item) => item.id === doc.id)}
+                      onChange={() => togglePdf(doc.id)} />
+                    <span>{doc.name}</span>
+                  </label>
                 ))}
+                <button type="button" className="donePdfs" disabled={!subset.length}
+                  onClick={() => { setOpen(false); field.current.focus(); }}>Done</button>
               </div>
             )}
           </div>
@@ -174,7 +176,7 @@ export function Composer({ docs, scope, select, upload, busy, ask, stop }) {
           <button
             aria-label="Send question"
             className="send"
-            disabled={!question.trim() || !docs.length}
+            disabled={!question.trim() || !subset.length}
           >
             <ArrowUp />
           </button>
