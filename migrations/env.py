@@ -9,6 +9,11 @@ from alembic import context
 
 from app.core.config import AdminSettings
 from app.db.base import Base
+
+# Import all registered ORM models so Alembic can discover their tables.
+import app.models  # noqa: F401
+
+
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
