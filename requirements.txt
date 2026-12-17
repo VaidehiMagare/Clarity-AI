@@ -37,3 +37,5 @@ argon2-cffi-bindings==26.2.0
 cffi==2.1.1
 pwdlib[argon2]==0.4.2
 pycparser==3.12
+dnspython==2.9.2
+email-validator==2.4.0
