@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -39,10 +39,31 @@ class AdminSettings(DatabaseSettings):
             drivername="postgresql+psycopg",
             username=self.postgres_user,
             password=self.postgres_password.get_secret_value(),
-            host=self.db_host,
+                        host=self.db_host,
             port=self.db_port,
             database=self.postgres_db,
         )
+
+
+class JWTSettings(BaseSettings):
+    """Configuration for JWT access-token authentication."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Require a sufficiently long signing secret.
+    jwt_secret_key: SecretStr = Field(min_length=64)
+
+    # Access tokens expire after 30 minutes by default.
+    jwt_access_token_expire_minutes: int = Field(
+        default=30,
+        gt=0,
+    )
 
 
 class AppSettings(DatabaseSettings):
