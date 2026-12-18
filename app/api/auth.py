@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.dependencies import get_current_user
 from app.core.config import JWTSettings
 from app.core.jwt import create_access_token
 from app.core.security import (
@@ -144,3 +145,16 @@ async def login_user(
             jwt_settings.jwt_access_token_expire_minutes * 60
         ),
     )
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def read_current_user(
+    current_user: User = Depends(get_current_user),
+) -> UserResponse:
+    """Return the authenticated user's public account information."""
+
+    return UserResponse.model_validate(current_user)
