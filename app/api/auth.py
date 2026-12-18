@@ -1,18 +1,41 @@
 """Authentication endpoints for ClarityAI."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import secrets
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.security import hash_password
+from app.core.config import JWTSettings
+from app.core.jwt import create_access_token
+from app.core.security import (
+    hash_password,
+    password_hasher,
+    verify_password,
+)
 from app.db.session import get_db
 from app.models import User
-from app.schemas import UserRegister, UserResponse
-
+from app.schemas import (
+    TokenResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
 
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
+)
+
+
+# Load the JWT configuration once during application startup.
+jwt_settings = JWTSettings()
+
+
+# Use a random dummy hash when the account does not exist.
+DUMMY_HASH = password_hasher.hash(
+    secrets.token_urlsafe(32)
 )
 
 
@@ -63,3 +86,61 @@ async def register_user(
     await db.commit()
 
     return response
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def login_user(
+    user_data: UserLogin,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> TokenResponse:
+    """Authenticate a registered user and issue an access token."""
+
+    # Retrieve the account using the normalized email address.
+    statement = select(User).where(
+        User.email == user_data.email
+    )
+
+    user = await db.scalar(statement)
+
+    # Perform password verification even for unknown accounts.
+    stored_hash = (
+        user.password_hash
+        if user is not None
+        else DUMMY_HASH
+    )
+
+    password_valid = await verify_password(
+        user_data.password.get_secret_value(),
+        stored_hash,
+    )
+
+    # Keep authentication failures consistent.
+    if user is None or not password_valid or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Generate an access token using the verified database identity.
+    access_token = create_access_token(
+        user_id=user.id,
+        settings=jwt_settings,
+    )
+
+    # Prevent the token response from being cached.
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+
+    return TokenResponse(
+        access_token=access_token,
+        token_type="bearer",
+        expires_in=(
+            jwt_settings.jwt_access_token_expire_minutes * 60
+        ),
+    )

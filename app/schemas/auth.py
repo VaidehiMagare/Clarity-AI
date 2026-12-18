@@ -1,6 +1,7 @@
 """Pydantic schemas for user registration, login and responses."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import (
@@ -74,3 +75,11 @@ class UserResponse(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class TokenResponse(BaseModel):
+    """Successful login response containing a JWT access token."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(gt=0)

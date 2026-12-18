@@ -1,66 +1,61 @@
 """Integration tests for the registration endpoint."""
 
-import asyncio
 import secrets
 import uuid
 
-import httpx
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import verify_password
-from app.db.session import engine, get_db
-from app.main import app
 from app.models import User
 
 
-@pytest.fixture
-def anyio_backend():
-    """Run asynchronous tests using asyncio."""
+# @pytest.fixture
+# def anyio_backend():
+#     """Run asynchronous tests using asyncio."""
 
-    return "asyncio"
+#     return "asyncio"
 
 
-@pytest.fixture
-async def registration_client(anyio_backend):
-    """Provide a test client with an isolated database transaction."""
+# @pytest.fixture
+# async def registration_client(anyio_backend):
+#     """Provide a test client with an isolated database transaction."""
 
-    try:
-        async with engine.connect() as connection:
-            transaction = await connection.begin()
+#     try:
+#         async with engine.connect() as connection:
+#             transaction = await connection.begin()
 
-            async def override_get_db():
-                async with AsyncSession(
-                    bind=connection,
-                    expire_on_commit=False,
-                    join_transaction_mode="create_savepoint",
-                ) as session:
-                    try:
-                        yield session
-                    except Exception:
-                        await session.rollback()
-                        raise
+#             async def override_get_db():
+#                 async with AsyncSession(
+#                     bind=connection,
+#                     expire_on_commit=False,
+#                     join_transaction_mode="create_savepoint",
+#                 ) as session:
+#                     try:
+#                         yield session
+#                     except Exception:
+#                         await session.rollback()
+#                         raise
 
-            app.dependency_overrides[get_db] = override_get_db
+#             app.dependency_overrides[get_db] = override_get_db
 
-            try:
-                transport = httpx.ASGITransport(app=app)
+#             try:
+#                 transport = httpx.ASGITransport(app=app)
 
-                async with httpx.AsyncClient(
-                    transport=transport,
-                    base_url="http://test",
-                ) as client:
-                    yield client, connection
+#                 async with httpx.AsyncClient(
+#                     transport=transport,
+#                     base_url="http://test",
+#                 ) as client:
+#                     yield client, connection
 
-            finally:
-                app.dependency_overrides.pop(get_db, None)
+#             finally:
+#                 app.dependency_overrides.pop(get_db, None)
 
-                # Remove all database changes made by this test.
-                await transaction.rollback()
+#                 # Remove all database changes made by this test.
+#                 await transaction.rollback()
 
-    finally:
-        await engine.dispose()
+#     finally:
+#         await engine.dispose()
 
 
 def registration_payload():
