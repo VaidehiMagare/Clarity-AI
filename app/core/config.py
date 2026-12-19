@@ -76,9 +76,51 @@ class AppSettings(DatabaseSettings):
     def database_url(self) -> URL:
         return URL.create(
             drivername="postgresql+psycopg",
-            username=self.app_db_user,
+                        username=self.app_db_user,
             password=self.app_db_password.get_secret_value(),
             host=self.db_host,
             port=self.db_port,
             database=self.postgres_db,
         )
+
+
+class DocumentSettings(BaseSettings):
+    """Configuration for PDF uploads and document storage."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Maximum size of a single uploaded PDF.
+    max_pdf_size_mb: int = Field(default=10, gt=0)
+
+    # Maximum number of pages in one PDF.
+    max_pdf_pages: int = Field(default=100, gt=0)
+
+    # Maximum number of documents belonging to one user.
+    max_documents_per_user: int = Field(default=20, gt=0)
+
+    # Maximum cumulative storage per user.
+    max_user_storage_mb: int = Field(default=100, gt=0)
+
+    @property
+    def max_pdf_size_bytes(self) -> int:
+        """Convert the individual PDF limit into bytes."""
+
+        return self.max_pdf_size_mb * 1024 * 1024
+
+    @property
+    def max_user_storage_bytes(self) -> int:
+        """Convert the cumulative storage limit into bytes."""
+
+        return self.max_user_storage_mb * 1024 * 1024
+
+    @property
+    def upload_directory(self) -> Path:
+        """Return the local directory for uploaded documents."""
+
+        return BASE_DIR / "uploads" / "documents"
