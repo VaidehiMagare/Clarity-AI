@@ -22,6 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
+from app.api.documents import router as documents_router
 from app.api.health import router as health_router
 
 
@@ -61,3 +62,4 @@ async def validation_error_handler(
 # Register application endpoints.
 app.include_router(health_router)
 app.include_router(auth_router)
+app.include_router(documents_router)

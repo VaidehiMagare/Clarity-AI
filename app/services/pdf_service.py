@@ -50,9 +50,8 @@ def validate_pdf(
     if (
         PureWindowsPath(filename).name != filename
         or "/" in filename
-        or "\\\\" in filename
+        or "\\" in filename
         or ":" in filename
-        or any(ord(char) < 32 for char in filename)
     ):
         raise PDFValidationError(
             "Invalid filename."
