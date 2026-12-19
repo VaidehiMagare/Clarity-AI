@@ -124,3 +124,27 @@ class DocumentSettings(BaseSettings):
         """Return the local directory for uploaded documents."""
 
         return BASE_DIR / "uploads" / "documents"
+
+
+class ChunkingSettings(BaseSettings):
+    """Configuration for page-aware document chunking."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Maximum number of words in each chunk.
+    chunk_size_words: int = Field(
+        default=150,
+        gt=0,
+    )
+
+    # Number of words repeated between consecutive chunks.
+    chunk_overlap_words: int = Field(
+        default=30,
+        ge=0,
+    )
