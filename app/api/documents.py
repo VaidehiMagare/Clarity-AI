@@ -1,15 +1,18 @@
 """Authenticated document management endpoints."""
 
+import asyncio
+import logging
 from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
+    Response,
     UploadFile,
     status,
 )
-from sqlalchemy import func, insert, select, text
+from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user
@@ -24,6 +27,7 @@ from app.services.pdf_service import (
 )
 from app.services.storage import (
     delete_document_file,
+    get_document_path,
     save_document_async,
 )
 
@@ -34,6 +38,8 @@ router = APIRouter(
 )
 
 settings = DocumentSettings()
+
+logger = logging.getLogger(__name__)
 
 
 async def check_upload_limits(
@@ -199,3 +205,193 @@ async def upload_document(
         raise
 
     return response
+
+
+@router.get(
+    "",
+    response_model=list[DocumentResponse],
+    status_code=status.HTTP_200_OK,
+)
+async def list_documents(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DocumentResponse]:
+    """Return all documents belonging to the authenticated user."""
+
+    # Set the authenticated identity for PostgreSQL RLS.
+    await set_current_user_id(
+        db,
+        current_user.id,
+    )
+
+    # Retrieve the newest documents first.
+    statement = (
+        select(Document)
+        .where(Document.user_id == current_user.id)
+        .order_by(
+            Document.created_at.desc(),
+            Document.id.desc(),
+        )
+    )
+
+    result = await db.scalars(statement)
+
+    documents = result.all()
+
+    return [
+        DocumentResponse.model_validate(document)
+        for document in documents
+    ]
+
+
+
+@router.get(
+    "/{document_id}",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def get_document(
+    document_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DocumentResponse:
+    """Retrieve a single document owned by the current user."""
+
+    await set_current_user_id(
+        db,
+        current_user.id,
+    )
+
+    statement = select(Document).where(
+        Document.id == document_id,
+        Document.user_id == current_user.id,
+    )
+
+    document = await db.scalar(statement)
+
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    return DocumentResponse.model_validate(document)
+
+
+
+
+@router.delete(
+    "/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def delete_document(
+    document_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Delete an owned document and its stored PDF."""
+
+    await set_current_user_id(
+        db,
+        current_user.id,
+    )
+
+    # Delete only a document owned by the authenticated user.
+    statement = (
+        delete(Document)
+        .where(
+            Document.id == document_id,
+            Document.user_id == current_user.id,
+        )
+        .returning(Document.id)
+    )
+
+    result = await db.execute(statement)
+
+    deleted_id = result.scalar_one_or_none()
+
+    if deleted_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    # Build the path only after ownership has been verified.
+    original_path = get_document_path(
+        deleted_id,
+        settings.upload_directory,
+    )
+
+    # Temporarily move the PDF until the database commit succeeds.
+    temporary_path = original_path.with_name(
+        f"{deleted_id}.{uuid4().hex}.deleting"
+    )
+
+    file_moved = False
+
+    try:
+        try:
+            await asyncio.to_thread(
+                original_path.rename,
+                temporary_path,
+            )
+
+            file_moved = True
+
+        except FileNotFoundError:
+            # Permit removal of metadata for an already-missing PDF.
+            pass
+
+        except OSError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Unable to remove the stored document.",
+            ) from exc
+
+        # Permanently remove the database record.
+        await db.commit()
+
+    except Exception:
+        await db.rollback()
+
+        # Restore the PDF if the database operation fails.
+        if file_moved:
+            try:
+                await asyncio.to_thread(
+                    temporary_path.rename,
+                    original_path,
+                )
+
+            except OSError:
+                logger.exception(
+                    "Failed to restore document %s",
+                    deleted_id,
+                )
+
+        raise
+
+    # Remove the temporary file after the successful commit.
+    if file_moved:
+        try:
+            await asyncio.to_thread(
+                temporary_path.unlink,
+                missing_ok=True,
+            )
+
+        except OSError as exc:
+            logger.exception(
+                "Failed to remove temporary file for document %s",
+                deleted_id,
+            )
+
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=(
+                    "Document record deleted, but file cleanup failed."
+                ),
+            ) from exc
+
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+    )
