@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -37,6 +38,12 @@ class Document(Base):
     __tablename__ = "documents"
 
     __table_args__ = (
+        # Allow chunks to reference a document and its owner together.
+        UniqueConstraint(
+            "id",
+            "user_id",
+            name="uq_documents_id_user_id",
+        ),
         CheckConstraint(
             "file_size > 0",
             name="ck_documents_positive_file_size",
