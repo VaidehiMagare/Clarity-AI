@@ -19,38 +19,13 @@ def anyio_backend():
 
 @pytest.fixture
 def background_processor(monkeypatch):
-    """Prevent actual background inference during API tests."""
-
-    processor = AsyncMock(
-        return_value=True
-    )
-
-    # Replace the processor used by the upload endpoint.
-    monkeypatch.setattr(
-        "app.api.documents.process_document",
-        processor,
-    )
-
-    return processor
-
-
-@pytest.fixture
-async def registration_client(
-    anyio_backend,
-    background_processor,
-):
-    """Provide an API client with an isolated database transaction."""
-
-
-@pytest.fixture
-def background_processor(monkeypatch):
     """Prevent real background inference during API tests."""
 
     processor = AsyncMock(
         return_value=True
     )
 
-    # Replace the processor reference used by the upload endpoint.
+    # Replace the processor used by the upload endpoint.
     monkeypatch.setattr(
         "app.api.documents.process_document",
         processor,
