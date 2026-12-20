@@ -142,9 +142,38 @@ class ChunkingSettings(BaseSettings):
         default=150,
         gt=0,
     )
-
     # Number of words repeated between consecutive chunks.
     chunk_overlap_words: int = Field(
         default=30,
         ge=0,
     )
+
+
+class EmbeddingSettings(BaseSettings):
+    """Configuration for local embedding generation."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Keep the selected embedding model consistent.
+    embedding_model_name: Literal[
+        "BAAI/bge-small-en-v1.5"
+    ] = "BAAI/bge-small-en-v1.5"
+
+    # Number of texts processed together during inference.
+    embedding_batch_size: int = Field(
+        default=16,
+        ge=1,
+        le=64,
+    )
+
+    @property
+    def embedding_cache_directory(self) -> Path:
+        """Reuse the downloaded local embedding model."""
+
+        return BASE_DIR / ".fastembed_cache"
