@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -177,3 +177,67 @@ class EmbeddingSettings(BaseSettings):
         """Reuse the downloaded local embedding model."""
 
         return BASE_DIR / ".fastembed_cache"
+
+class LLMSettings(BaseSettings):
+    """Configuration for Groq language model inference."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Keep API credentials protected from normal representations.
+    groq_api_key: SecretStr = Field(
+        min_length=1,
+    )
+
+    # Language model used for answer generation.
+    groq_model: str = Field(
+        default="openai/gpt-oss-20b",
+        min_length=1,
+    )
+
+    # Maximum request timeout in seconds.
+    groq_timeout_seconds: float = Field(
+        default=60,
+        gt=0,
+        le=180,
+    )
+
+    # Maximum generated tokens per completion.
+    groq_max_completion_tokens: int = Field(
+        default=2048,
+        ge=1,
+        le=8192,
+    )
+
+    @field_validator("groq_api_key")
+    @classmethod
+    def validate_api_key(cls, value: SecretStr) -> SecretStr:
+        """Reject empty or whitespace-only API credentials."""
+
+        key = value.get_secret_value()
+
+        if not key.strip() or key != key.strip():
+            raise ValueError(
+                "Invalid Groq API key configuration."
+            )
+
+        return value
+
+    @field_validator("groq_model")
+    @classmethod
+    def validate_model(cls, value: str) -> str:
+        """Reject empty model names."""
+
+        value = value.strip()
+
+        if not value:
+            raise ValueError(
+                "Groq model name cannot be empty."
+            )
+
+        return value
