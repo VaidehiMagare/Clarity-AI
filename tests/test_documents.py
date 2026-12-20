@@ -2,7 +2,7 @@
 
 import secrets
 from io import BytesIO
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pypdf import PdfWriter
@@ -306,6 +306,170 @@ async def test_document_count_limit(
     assert second.status_code == 409
 
     assert len(list(upload_directory.glob("*.pdf"))) == 1
+
+
+async def test_upload_schedules_background_ingestion(
+    authenticated_client,
+    upload_directory,
+    background_processor,
+):
+    """A successful upload must trigger ingestion exactly once."""
+
+    client, headers = authenticated_client
+
+    response = await client.post(
+        "/documents/upload",
+        headers=headers,
+        files={
+            "file": (
+                "background.pdf",
+                create_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    assert response.json()["status"] == "PENDING"
+
+    background_processor.assert_awaited_once()
+
+    arguments = background_processor.await_args.kwargs
+
+    assert arguments["document_id"] == UUID(
+        response.json()["id"]
+    )
+
+
+async def test_background_ingestion_uses_authenticated_owner(
+    authenticated_client,
+    upload_directory,
+    background_processor,
+):
+    """The processor must receive the JWT-authenticated identity."""
+
+    client, headers = authenticated_client
+
+    profile = await client.get(
+        "/auth/me",
+        headers=headers,
+    )
+
+    assert profile.status_code == 200
+
+    response = await client.post(
+        "/documents/upload",
+        headers=headers,
+        files={
+            "file": (
+                "owner.pdf",
+                create_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 201
+
+    background_processor.assert_awaited_once_with(
+        document_id=UUID(response.json()["id"]),
+        user_id=UUID(profile.json()["id"]),
+    )
+
+
+async def test_invalid_pdf_does_not_trigger_ingestion(
+    authenticated_client,
+    upload_directory,
+    background_processor,
+):
+    """Rejected PDFs must never enter the ingestion pipeline."""
+
+    client, headers = authenticated_client
+
+    response = await client.post(
+        "/documents/upload",
+        headers=headers,
+        files={
+            "file": (
+                "invalid.pdf",
+                b"Invalid PDF content",
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 422
+
+    background_processor.assert_not_awaited()
+
+
+async def test_unauthenticated_upload_does_not_trigger_ingestion(
+    registration_client,
+    upload_directory,
+    background_processor,
+):
+    """Unauthenticated uploads must not trigger processing."""
+
+    client, connection = registration_client
+
+    response = await client.post(
+        "/documents/upload",
+        files={
+            "file": (
+                "private.pdf",
+                create_pdf(),
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 401
+
+    background_processor.assert_not_awaited()
+
+
+async def test_multiple_uploads_schedule_independent_ingestion(
+    authenticated_client,
+    upload_directory,
+    background_processor,
+):
+    """Different uploads must receive separate processing tasks."""
+
+    client, headers = authenticated_client
+
+    document_ids = []
+
+    for _ in range(2):
+
+        response = await client.post(
+            "/documents/upload",
+            headers=headers,
+            files={
+                "file": (
+                    "company-policy.pdf",
+                    create_pdf(),
+                    "application/pdf",
+                )
+            },
+        )
+
+        assert response.status_code == 201
+
+        document_ids.append(
+            UUID(response.json()["id"])
+        )
+
+    assert background_processor.await_count == 2
+
+    processed_ids = [
+        call.kwargs["document_id"]
+        for call in background_processor.await_args_list
+    ]
+
+    assert processed_ids == document_ids
+
+    assert document_ids[0] != document_ids[1]
 
 
 async def test_total_storage_limit(

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     HTTPException,
     Response,
@@ -21,6 +22,9 @@ from app.db.rls import set_current_user_id
 from app.db.session import get_db
 from app.models import Document, User
 from app.schemas.document import DocumentResponse
+
+from app.services.document_processor import process_document
+
 from app.services.pdf_service import (
     PDFValidationError,
     validate_pdf_async,
@@ -105,10 +109,11 @@ async def check_upload_limits(
 )
 async def upload_document(
     file: UploadFile,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DocumentResponse:
-    """Upload a PDF belonging to the authenticated user."""
+    """Upload a PDF and schedule automatic background ingestion."""
 
     # Read at most the configured limit plus one detection byte.
     try:
@@ -203,6 +208,13 @@ async def upload_document(
             )
 
         raise
+
+    # Schedule ingestion only after the document is committed.
+    background_tasks.add_task(
+        process_document,
+        document_id=document_id,
+        user_id=current_user.id,
+    )
 
     return response
 
