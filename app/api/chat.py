@@ -7,6 +7,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user
@@ -30,7 +31,7 @@ from app.schemas.chat import (
 )
 from app.services.embeddings import EmbeddingError
 from app.services.rag import generate_rag_answer
-
+from app.services.streaming import stream_answer
 
 router = APIRouter(
     prefix="/chat",
@@ -106,3 +107,63 @@ async def chat_with_documents(
     response.headers["Pragma"] = "no-cache"
 
     return ChatResponse.model_validate(result)
+
+
+
+@router.post(
+    "/stream",
+    response_class=StreamingResponse,
+    status_code=status.HTTP_200_OK,
+    responses={
+        200: {
+            "description": "Streaming document answer",
+            "content": {
+                "text/event-stream": {
+                    "schema": {
+                        "type": "string",
+                    }
+                }
+            },
+        }
+    },
+)
+async def stream_chat_with_documents(
+    request: ChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    embedding_provider: EmbeddingProvider = Depends(
+        get_embedding_provider
+    ),
+    llm_provider: LLMProvider = Depends(
+        get_llm_provider
+    ),
+) -> StreamingResponse:
+    """Stream a grounded answer using authorized documents."""
+
+    user_id = current_user.id
+
+    async def generate():
+        """Reuse the existing version-aware RAG pipeline."""
+
+        return await generate_rag_answer(
+            db=db,
+            user_id=user_id,
+            query=request.query,
+            document_ids=request.document_ids,
+            mode=request.mode,
+            as_of=request.as_of,
+            comparison_start=request.comparison_start,
+            comparison_end=request.comparison_end,
+            embedding_provider=embedding_provider,
+            llm_provider=llm_provider,
+        )
+
+    return StreamingResponse(
+        stream_answer(generate),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-store, no-transform",
+            "X-Accel-Buffering": "no",
+            "Pragma": "no-cache",
+        },
+    )
