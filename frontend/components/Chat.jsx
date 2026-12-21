@@ -20,11 +20,11 @@ import { IconButton } from "./Controls";
 import { Wave, Logo } from "./Artwork";
 
 export function Welcome({ person, docs, hasFiles, ask, children, reset }) {
-  const sample = docs.filter((d) => d.sections);
-  const selected = docs.length === 1 ? docs[0] : null;
-  const prompts = selected
-    ? (selected.prompts || []).map((text) => ({ text, id: selected.id }))
-    : sample.map((d) => ({ text: d.prompts[0], id: d.id }));
+  const prompts = docs.length ? [
+    { id: "review", text: "What are the main findings?" },
+    { id: "roadmap", text: "Which dates or deadlines are mentioned?" },
+    { id: "policy", text: "What actions are recommended?" },
+  ] : [];
   return (
     <section className="welcome">
       <Wave />
@@ -32,11 +32,8 @@ export function Welcome({ person, docs, hasFiles, ask, children, reset }) {
         Hello, <span>{person.split(" ")[0]}</span>
       </h1>
       <p>
-        {sample.length
-          ? "What would you like to know about your documents?"
-          : docs.length
-            ? "These uploads are previews. Select a sample PDF to try chat."
-            : hasFiles ? "Select a PDF below to start asking questions." : "Upload a PDF for preview or reset the demo to restore samples."}
+        {docs.length ? "What would you like to know about your documents?"
+          : hasFiles ? "Select a PDF below to start asking questions." : "Upload a PDF to get started. Open Files to check processing."}
       </p>
       {children}
       {prompts.length > 0 ? (
@@ -100,7 +97,7 @@ export function Composer({ docs, scope, select, togglePdf, subset, upload, busy,
       }}
     >
       <textarea
-        aria-label="Ask a question"
+        maxLength={1000} aria-label="Ask a question"
         ref={field}
         rows={2}
         value={question}
@@ -225,16 +222,15 @@ export function Thread({ messages, openSource }) {
             <div className="answer" aria-live="polite" aria-busy={m.busy}>
               {m.text.split("\n\n").map((part, k) => (
                 <p key={k}>
-                  {part}
-                  {!m.busy && m.sources[k] && (
-                    <button
-                      className="citeNo"
-                      onClick={() => openSource(m, k)}
-                      aria-label={"Citation " + (k + 1)}
-                    >
-                      {k + 1}
-                    </button>
-                  )}
+                  {part.split(/(\[\d+\])/g).map((token, i) => {
+                    if (m.busy || !/^\[\d+\]$/.test(token)) return token;
+                    const id = Number(token.slice(1, -1));
+                    const index = m.sources.findIndex(source => source.id === id);
+                    return index < 0 ? token : (
+                      <button key={i} className="citeNo" aria-label={"Citation " + id}
+                        onClick={() => openSource(m, index)}>{id}</button>
+                    );
+                  })}
                 </p>
               ))}
               {m.busy && <span className="cursor" />}
@@ -278,7 +274,7 @@ export function Sources({ selection, close, choose }) {
           <BookOpen />
           <strong>No citations yet</strong>
           <p>
-            Ask a suggested question, then select a numbered citation to read
+            Ask a question, then select a numbered citation to read
             the matching excerpt.
           </p>
         </div>
@@ -293,7 +289,7 @@ export function Sources({ selection, close, choose }) {
               className={"source " + (i === selection.index ? "active" : "")}
             >
               <span className="row">
-                <span className="citeNo">{i + 1}</span>
+                <span className="citeNo">{s.id}</span>
                 <span>{s.name}</span>
               </span>
               <small>

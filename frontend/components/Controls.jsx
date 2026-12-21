@@ -12,7 +12,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { Logo } from "./Artwork";
-import { checkFile } from "../lib/demo";
+import { checkFile, request, signIn } from "../lib/api";
 
 export function IconButton({ label, children, ...rest }) {
   return (
@@ -79,12 +79,12 @@ export function Dialog({ title, close, children }) {
   );
 }
 
-export function Upload({ documents, add, close }) {
+export function Upload({ saving, failure, add, close }) {
   const [error, setError] = useState("");
   const [over, setOver] = useState(false);
   const input = useRef(null);
   async function pick(files) {
-    if (!files.length) return;
+    if (saving || !files.length) return;
     if (files.length > 1) return setError("Select one PDF at a time.");
     const file = files[0];
     // The workspace assigns a unique ID even when a filename repeats.
@@ -99,6 +99,7 @@ export function Upload({ documents, add, close }) {
   return (
     <Dialog title="Upload a PDF" close={close}>
       <button
+        disabled={saving}
         className={"drop " + (over ? "over" : "")}
         onDragOver={(e) => {
           e.preventDefault();
@@ -113,7 +114,7 @@ export function Upload({ documents, add, close }) {
         onClick={() => input.current.click()}
       >
         <UploadCloud size={33} />
-        <strong>Drop a PDF here or browse</strong>
+        <strong>{saving ? "Uploading…" : "Drop a PDF here or browse"}</strong>
         <small>One PDF up to 10 MB</small>
       </button>
       <input
@@ -126,47 +127,62 @@ export function Upload({ documents, add, close }) {
           e.target.value = "";
         }}
       />
-      {error && (
+      {(error || failure) && (
         <p className="error" role="alert">
-          {error}
+          {error || failure}
         </p>
       )}
       <p>
-        Demo mode checks the file locally and simulates processing. Only sample
-        documents have answers. Reloading clears your uploads.
+        Your PDF is stored in your account. Processing continues after upload.
       </p>
     </Dialog>
   );
 }
 
-// The demo never reads, sends or stores the password field.
-export function AccountScreen({ onEnter, theme }) {
+export function AccountScreen({ onEnter, theme, notice }) {
   const [register, setRegister] = useState(false);
   const [show, setShow] = useState(false);
+  const [message, setMessage] = useState(notice);
+  const [pending, setPending] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (pending) return;
+    const data = new FormData(e.currentTarget);
+    const email = data.get("email").trim();
+    const password = data.get("password");
+    setPending(true);
+    setMessage("");
+    let created = false;
+    try {
+      if (register) {
+        await request("/auth/register", null, {
+          body: { full_name: data.get("fullname").trim(), email, password },
+        });
+        created = true;
+      }
+      onEnter(await signIn(email, password));
+    } catch (error) {
+      if (created) setRegister(false);
+      setMessage(created ? "Account created. Please sign in." : error.message);
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <main className="auth">
       {theme}
       <form
         key={String(register)}
-        onSubmit={(e) => {
-          e.preventDefault();
-          onEnter(
-            register
-              ? e.currentTarget.elements.fullname.value.trim() || "Guest"
-              : "Vaidehi Magare",
-          );
-        }}
-        autoComplete="off"
+        onSubmit={submit}
       >
         <div className="brand row">
           <Logo />
           ClarityAI
         </div>
         <h1>{register ? "Create an account" : "Welcome back"}</h1>
-        <p>
-          Demo only. Use fictional details. No account or password will be
-          saved.
-        </p>
+        <p>{register ? "Create your personal PDF library." : "Sign in to ask questions about your PDFs."}</p>
+        {message && <p role="alert" className="error">{message}</p>}
         {register && (
           <label>
             Full name
@@ -180,17 +196,17 @@ export function AccountScreen({ onEnter, theme }) {
         )}
         <label>
           Email address
-          <input type="email" placeholder="name@example.com" required />
+          <input name="email" autoComplete="username" type="email" placeholder="name@example.com" required />
         </label>
         <label>
-          Demo password
+          Password
           <div className="pass">
             <input
               type={show ? "text" : "password"}
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
+              name="password" autoComplete={register ? "new-password" : "current-password"}
+              placeholder={register ? "At least 15 characters" : "Your password"}
               required
-              minLength={8}
+              minLength={register ? 15 : 1} maxLength={128}
             />
             <IconButton
               label={show ? "Hide password" : "Show password"}
@@ -200,21 +216,16 @@ export function AccountScreen({ onEnter, theme }) {
             </IconButton>
           </div>
         </label>
-        <button className="primary">
-          {register ? "Create demo account" : "Sign in"}
+        <button className="primary" disabled={pending}>
+          {pending ? "Please wait…" : register ? "Create account" : "Sign in"}
           <ArrowRight />
         </button>
         <button
           type="button"
-          className="secondary"
-          onClick={() => onEnter("Vaidehi Magare")}
-        >
-          Continue with sample documents
-        </button>
-        <button
-          type="button"
+          disabled={pending}
           className="link"
           onClick={() => {
+            setMessage("");
             setRegister(!register);
             setShow(false);
           }}

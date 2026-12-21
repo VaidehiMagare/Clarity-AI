@@ -18,7 +18,8 @@ import {
   Menu,
   X,
 } from "lucide-react";
-import { samples, answerQuestion } from "../lib/demo";
+import { request, readAnswer } from "../lib/api";
+import VersionForm from "../components/VersionForm";
 import { Logo, Pdf } from "../components/Artwork";
 import {
   AccountScreen,
@@ -31,21 +32,44 @@ import { Composer, Welcome, Thread, Sources } from "../components/Chat";
 
 export default function Workspace() {
   const [dark, setDark] = useState(false);
-  const [user, setUser] = useState("Vaidehi Magare");
-  // Files belong to the workspace. Each chat remembers its own question scope.
-  const [docs, setDocs] = useState(samples);
-  const uploadCounter = useRef(0);
-  const [chats, setChats] = useState([blankChat("demo")]);
-  const [activeId, setActiveId] = useState("demo");
+  const [auth, setAuth] = useState(null);
+  const [notice, setNotice] = useState("");
+  const theme = <Theme dark={dark} setDark={setDark} />;
+  useEffect(() => {
+    try { setDark(localStorage.getItem("clarity-theme") === "dark"); } catch {}
+  }, []);
+  function signOut(reason = "") {
+    setNotice(reason);
+    setAuth(null);
+  }
+  useEffect(() => {
+    if (!auth) return;
+    const id = setTimeout(() => signOut("Session expired. Sign in again."), auth.expires * 1000);
+    return () => clearTimeout(id);
+  }, [auth]);
+  if (auth) return <Library user={auth.name} token={auth.token} dark={dark} theme={theme} signOut={signOut} />;
+  return <div className={"app" + (dark ? " dark" : "")}>
+    <AccountScreen theme={theme} notice={notice} onEnter={setAuth} />
+  </div>;
+}
+
+function Library({ user, token, theme, dark, signOut }) {
+  const [docs, setDocs] = useState([]);
+  const [refresh, reload] = useState(0);
+  const [problem, setProblem] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [chats, setChats] = useState([blankChat("first")]);
+  const [activeId, setActiveId] = useState("first");
   const active = chats.find((chat) => chat.id === activeId);
   const { scope, messages, selection } = active;
   const [filter, setFilter] = useState("");
 
   function blankChat(id) {
-    return { id, title: "", scope: "all", messages: [], selection: null };
+    return { id, title: "", scope: "all", period: { mode: "CURRENT" }, messages: [], selection: null };
   }
   function titleOf(chat) {
-    return chat.title || chat.messages[0]?.q || (chat.id === "demo" ? "Sample chat" : "New chat");
+    return chat.title || chat.messages[0]?.q || "New chat";
   }
   function updateField(key, value) {
     setChats((prev) => prev.map((chat) => {
@@ -66,16 +90,43 @@ export default function Workspace() {
 
   const [session, newSession] = useState(0);
   const [toast, notify] = useState("");
-  const timer = useRef(null);
+  const controller = useRef(null);
   const busy = messages.at(-1)?.busy;
   const ready = docs.filter((doc) => doc.status === "PROCESSED");
+  const period = active.period;
+  const setPeriod = value => updateField("period", value);
+
+  function handle(error, display) {
+    if (error.status === 401) signOut("Session expired. Sign in again.");
+    else if (error.name !== "AbortError") display(error.message);
+  }
+
+  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    const abort = new AbortController();
+    let id;
+    async function load() {
+      try {
+        const result = await request("/documents", token, { signal: abort.signal });
+        if (abort.signal.aborted) return;
+        const rows = Array.isArray(result) ? result : result.documents ?? result.items;
+        if (!Array.isArray(rows)) throw new Error("Unexpected library response.");
+        setProblem("");
+        setDocs(rows.map(d => ({ ...d, name: d.original_filename, pages: d.page_count })));
+        if (rows.some(d => ["PROCESSING", "PENDING"].includes(d.status)))
+          id = setTimeout(load, 2500);
+      } catch (e) {
+        if (!abort.signal.aborted) handle(e, setProblem);
+      }
+    }
+    load();
+    return () => { clearTimeout(id); abort.abort(); };
+  }, [token, refresh]);
 
   useEffect(() => {
-    try {
-      setDark(localStorage.getItem("clarity-theme") === "dark");
-    } catch {}
-    return () => clearInterval(timer.current);
-  }, []);
+    setFailure("");
+  }, [modal]);
+
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => notify(""), 3200);
@@ -121,11 +172,11 @@ export default function Workspace() {
   }
 
   function reset() {
-    clearInterval(timer.current);
-    setDocs(samples);
+    controller.current?.abort();
+    controller.current = null;
     setTarget(null);
-    setChats([blankChat("demo")]);
-    setActiveId("demo");
+    setChats([blankChat("first")]);
+    setActiveId("first");
     setDrawer(false);
     setFilter("");
     openMobile(false);
@@ -142,36 +193,28 @@ export default function Workspace() {
     setScope(ids.includes(id) ? ids.filter((key) => key !== id) : [...ids, id]);
   }
 
-  function add(file) {
-    close();
-    setDrawer("files");
-    const id = crypto.randomUUID();
-    const number = ++uploadCounter.current;
-    setDocs((prev) => {
-      const name = file.name + " · Upload " + number;
-      return [{ id, name, number, file, origin: activeId, status: "PENDING" }, ...prev];
-    });
-    // Update by file ID even when the user has switched chats.
-    function update(status) {
-      setDocs((prev) =>
-        prev.map((doc) => (doc.id === id ? { ...doc, status } : doc)),
-      );
-    }
-    setTimeout(() => update("PROCESSING"), 600);
-    setTimeout(async () => {
-      try {
-        update(
-          (await file.slice(-2048).text()).includes("%%EOF")
-            ? "PROCESSED"
-            : "FAILED",
-        );
-      } catch {
-        update("FAILED");
-      }
-    }, 2600);
-    notify("PDF added locally. Processing is simulated.");
+  async function add(file) {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      await request("/documents/upload", token, { body });
+      close();
+      setDrawer("files");
+      reload(n => n + 1);
+      notify("Uploaded. Processing your PDF…");
+    } catch (e) { handle(e, setFailure); }
+    finally { setSaving(false); }
   }
-  function remove() {
+  async function remove() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await request("/documents/" + target.id, token, { method: "DELETE" });
+    } catch (e) { handle(e, setFailure); return; }
+    finally { setSaving(false); }
+    reload(n => n + 1);
     setDocs((prev) => prev.filter((doc) => doc.id !== target.id));
     setChats((prev) => prev.map((chat) =>
       chat.scope === "all" ? chat : {
@@ -186,45 +229,45 @@ export default function Workspace() {
     setSelection({ message, index });
     setDrawer("sources");
   }
-  function ask(q) {
-    if (busy || !subset.length) return;
-    const result = answerQuestion(q, subset);
-    const reply = { q, ...result };
+  async function ask(q) {
+    if (controller.current || !subset.length) return;
+    const ids = subset.map(d => d.id);
+    if (period.mode === "AS_OF" && !period.as_of) return notify("Choose a historical date.");
+    if (period.mode === "COMPARE" && ids.length < 2)
+      return notify("Select at least two specific PDFs in Files for comparison.");
+    if (period.comparison_start && period.comparison_end && period.comparison_start > period.comparison_end)
+      return notify("Choose a start date before the end date.");
+    const body = { query: q, ...Object.fromEntries(Object.entries(period).filter(([,v]) => v)) };
+    if (scope !== "all" || period.mode === "COMPARE") body.document_ids = ids;
+    const abort = new AbortController();
+    controller.current = abort;
     setDrawer(false);
-    setSelection({ message: reply, index: 0 });
-    // Simulate streaming locally. There is no network request in this demo.
-    setMessages((previous) => [
-      ...previous,
-      { q, text: "", sources: [], busy: true },
-    ]);
-    let length = 0;
-    timer.current = setInterval(() => {
-      length += 5;
-      const done = length >= result.text.length;
-      if (done) clearInterval(timer.current);
-      const current = {
-        ...reply,
-        text: result.text.slice(0, length),
-        busy: !done,
-      };
-      setMessages((prev) => [...prev.slice(0, -1), current]);
-    }, 28);
+    setSelection(null);
+    const reply = { q, text: "Finding relevant passages…", busy: true, sources: [] };
+    setMessages(prev => [...prev, reply]);
+    function replace(fields) {
+      if (controller.current === abort)
+        setMessages(prev => [...prev.slice(0, -1), { ...reply, ...fields }]);
+    }
+    try {
+      const stream = await request("/chat/stream", token, { body, signal: abort.signal, stream: true });
+      const result = await readAnswer(stream, text => replace({ text }));
+      if (controller.current !== abort) return;
+      const message = { q, ...result, busy: false };
+      replace(message);
+      setSelection({ message, index: 0 });
+    } catch (e) {
+      if (controller.current === abort)
+        handle(e, text => replace({ text, busy: false }));
+    } finally {
+      if (controller.current === abort) controller.current = null;
+    }
   }
   function stop() {
-    clearInterval(timer.current);
-    setSelection(null);
-    setDrawer(false);
-    setMessages((prev) => [
-      ...prev.slice(0, -1),
-      {
-        ...prev.at(-1),
-        text: prev.at(-1).text + " … (stopped)",
-        busy: false,
-        sources: [],
-      },
-    ]);
+    controller.current?.abort();
+    controller.current = null;
+    setMessages(prev => [...prev.slice(0,-1), { ...prev.at(-1), text: "Answer stopped.", busy: false }]);
   }
-  const theme = <Theme dark={dark} setDark={setDark} />;
   const upload = () => setModal("upload");
   const help = () => setModal("help");
   const composer = (
@@ -252,10 +295,7 @@ export default function Workspace() {
     .toUpperCase();
   return (
     <div className={"app" + (dark ? " dark" : "")}>
-      {!user ? (
-        <AccountScreen theme={theme} onEnter={setUser} />
-      ) : (
-        <>
+      <>
           {mobile && (
             <button
               className="shade mobile"
@@ -359,7 +399,7 @@ export default function Workspace() {
                 <MessageSquareText className="desktop" />
                 <h2>Document chat</h2>
                 <button className="badge" onClick={help}>
-                  Demo
+                  Help
                 </button>
               </div>
               <div className="row toolbar">
@@ -381,6 +421,22 @@ export default function Workspace() {
             </header>
             <div className="body">
               <main className="chat">
+                <div className="period">
+                  <select aria-label="Policy mode" value={period.mode} disabled={busy}
+                    onChange={e => setPeriod({ mode: e.target.value })}>
+                    <option value="CURRENT">Current</option>
+                    <option value="AS_OF">As of date</option>
+                    <option value="COMPARE">Compare PDFs</option>
+                  </select>
+                  {(period.mode === "AS_OF" ? ["as_of"] : period.mode === "COMPARE" ?
+                    ["comparison_start", "comparison_end"] : []).map(key => (
+                    <label key={key}>{key === "as_of" ? "On" : key.endsWith("start") ? "From" : "To"}
+                      <input type="date" disabled={busy} value={period[key] || ""}
+                        onChange={e => setPeriod({ ...period, [key]: e.target.value })} />
+                    </label>
+                  ))}
+                  {problem && <button onClick={() => reload(n => n+1)}>{problem} Retry</button>}
+                </div>
                 {!messages.length ? (
                   <div className="home">
                     <Welcome
@@ -399,7 +455,7 @@ export default function Workspace() {
                     <div className="reply">{composer}</div>
                   </>
                 )}
-                <footer>Demo mode · Answers use sample documents only.</footer>
+                <footer>Questions and excerpts go to Groq. Chats clear on reload.</footer>
               </main>
               {drawer && (
                 <>
@@ -414,7 +470,7 @@ export default function Workspace() {
                         <h2>Files <small>{docs.length}</small></h2>
                         <IconButton label="Close files" onClick={() => setDrawer(false)}><X /></IconButton>
                       </header>
-                      <p>Shared across all chats until reload. Tick PDFs to set this chat’s references. Numbers show upload order.</p>
+                      <p>Select PDFs for this chat. All documents includes future uploads.</p>
                       <button className="primary" onClick={upload}><Upload /> Upload PDF</button>
                       <button className="secondary" aria-pressed={scope === "all"}
                         onClick={() => setScope("all")}>
@@ -434,12 +490,12 @@ export default function Workspace() {
                           }}>
                             <Pdf />
                             <span className="meta">
-                              <b className="ellipsis" title={d.name}>{d.file?.name || d.name}</b>
+                              <b className="ellipsis" title={d.name}>{d.name}</b>
                               <span className="row detail">
-                                {d.file ? "Upload " + d.number : d.pages + " pages"}
+                                {d.pages ? d.pages + " pp." : "PDF"}
                                 <span className={"status " + d.status}>{d.status.toLowerCase()}</span>
                               </span>
-                              {d.file && <small>{d.origin === activeId ? "Added here" : "Shared upload"}</small>}
+                              <small>{new Date(d.created_at).toLocaleString()}</small>
                             </span>
                           </button>
                         </div>
@@ -455,7 +511,7 @@ export default function Workspace() {
             </div>
           </section>
           {modal === "upload" && (
-            <UploadDialog documents={docs} add={add} close={close} />
+            <UploadDialog documents={docs} saving={saving} failure={failure} add={add} close={close} />
           )}
           {modal === "file" && (
             <Dialog title="Document details" close={close}>
@@ -464,26 +520,14 @@ export default function Workspace() {
                 {target.name}
               </div>
               <p>
-                {target.pages
-                  ? target.pages + " pages · Sample PDF"
-                  : docs.find((d) => d.id === target.id)?.status === "FAILED"
-                    ? "This PDF looks incomplete. Remove it and try another file."
-                    : "Local upload. Processing is simulated. The demo can’t read the contents of your PDF."}
+                {target.error_message || target.status} · {target.chunk_count} passages
               </p>
-              {target.file && (
+              {target.status === "PROCESSED" && <>
                 <button className="secondary" onClick={() => {
-                  const url = URL.createObjectURL(target.file);
-                  window.open(url, "_blank", "noopener,noreferrer");
-                  setTimeout(() => URL.revokeObjectURL(url), 60000);
-                }}>Open original PDF</button>
-              )}
-              {target.sections && (
-                <button className="secondary" onClick={() => {
-                  setScope([target.id]);
-                  setDrawer(false);
-                  close();
-                }}>Use only this sample in this chat</button>
-              )}
+                  setScope([target.id]); setDrawer(false); close();
+                }}>Use only this PDF</button>
+                <VersionForm doc={target} docs={ready} token={token} handle={handle} />
+              </>}
               <button
                 className="secondary danger"
                 onClick={() => setModal("delete")}
@@ -496,14 +540,15 @@ export default function Workspace() {
           {modal === "delete" && (
             <Dialog title="Remove this PDF?" close={close}>
               <p>
-                Remove {target.name} from all chats? Existing answers and citations
+                Permanently delete {target.name} from your account? Existing answers and citations
                 stay in the conversation. Your original file stays on your device.
               </p>
               <div className="row">
                 <button className="secondary" onClick={close}>
                   Cancel
                 </button>
-                <button className="primary red" onClick={remove}>
+                {failure && <p role="alert">{failure}</p>}
+                <button disabled={saving} className="primary red" onClick={remove}>
                   Remove
                 </button>
               </div>
@@ -527,13 +572,13 @@ export default function Workspace() {
                   fallback.
                 </p>
                 <p>
-                  Demo mode uses fictional excerpts and scripted responses.
-                  Uploads stay on this device and disappear on reload.
+                  Files stay in your account. Questions and relevant excerpts go to Groq for answers.
+                  Each question stands alone. For comparisons, select individual files and choose Compare PDFs.
                 </p>
               </div>
               <button className="secondary" onClick={() => setModal("reset")}>
                 <RotateCcw />
-                Reset demo
+                Clear chats
               </button>
             </Dialog>
           )}
@@ -564,10 +609,9 @@ export default function Workspace() {
           )}
 
           {modal === "reset" && (
-            <Dialog title="Reset demo?" close={close}>
+            <Dialog title="Clear chats?" close={close}>
               <p>
-                Clear all chats and local uploads, then restore the three sample
-PDFs.
+                Clear the chats in this tab? Your PDFs will remain in your library.
               </p>
               <div className="row">
                 <button className="secondary" onClick={close}>
@@ -581,20 +625,19 @@ PDFs.
           )}
           {modal === "account" && (
             <Dialog title={user} close={close}>
-              <p>Personal workspace · Demo mode</p>
+              <p>Personal workspace · Chats last until reload</p>
               <button className="secondary" onClick={() => setModal("reset")}>
                 <RotateCcw />
-                Reset demo
+                Clear chats
               </button>
               <button
                 className="secondary"
                 onClick={() => {
-                  reset();
-                  setUser("");
+                  signOut();
                 }}
               >
                 <LogOut />
-                Sign out of demo
+                Sign out
               </button>
             </Dialog>
           )}
@@ -605,7 +648,6 @@ PDFs.
             </div>
           )}
         </>
-      )}
     </div>
   );
 }
