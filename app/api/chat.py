@@ -29,6 +29,7 @@ from app.schemas.chat import (
     ChatRequest,
     ChatResponse,
 )
+from app.services.conversations import check_history, save_turn
 from app.services.embeddings import EmbeddingError
 from app.services.rag import generate_rag_answer
 from app.services.streaming import stream_answer
@@ -64,6 +65,7 @@ async def chat_with_documents(
     ),
 ) -> ChatResponse:
     """Answer a question using the user's authorized documents."""
+    await check_history(db, current_user.id, request)
 
     try:
         result = await generate_rag_answer(
@@ -113,7 +115,9 @@ async def chat_with_documents(
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
 
-    return ChatResponse.model_validate(result)
+    answer = ChatResponse.model_validate(result)
+    await save_turn(db, current_user.id, request, answer)
+    return answer
 
 
 
@@ -152,11 +156,12 @@ async def stream_chat_with_documents(
     """Stream a grounded answer using authorized documents."""
 
     user_id = current_user.id
+    await check_history(db, user_id, request)
 
     async def generate():
         """Reuse the existing version-aware RAG pipeline."""
 
-        return await generate_rag_answer(
+        result = await generate_rag_answer(
             db=db,
             user_id=user_id,
             query=request.query,
@@ -168,6 +173,9 @@ async def stream_chat_with_documents(
             embedding_provider=embedding_provider,
             llm_provider=llm_provider,
         )
+
+        await save_turn(db, user_id, request, ChatResponse.model_validate(result))
+        return result
 
     return StreamingResponse(
         stream_answer(generate),

@@ -25,6 +25,8 @@ class ChatRequest(BaseModel):
         str_strip_whitespace=True,
     )
 
+    conversation_id: UUID | None = None
+
     query: str = Field(
         min_length=1,
         max_length=1000,
