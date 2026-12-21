@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { request } from "../lib/api";
 
-export default function VersionForm({ doc, docs, token, handle }) {
+export default function VersionForm({ doc, docs, sessionId, handle }) {
   const path = "/documents/" + doc.id + "/version";
   const [version, setVersion] = useState(undefined);
   const [kind, setKind] = useState("ORIGINAL");
@@ -10,12 +10,12 @@ export default function VersionForm({ doc, docs, token, handle }) {
 
   useEffect(() => {
     const ac = new AbortController();
-    request(path, token, { signal: ac.signal }).then(setVersion).catch(e => {
+    request(path, sessionId, { signal: ac.signal }).then(setVersion).catch(e => {
       if (e.status === 404) setVersion(null);
       else handle(e, setError);
     });
     return () => ac.abort();
-  }, [path, token]);
+  }, [path, sessionId]);
 
   async function save(e) {
     e.preventDefault();
@@ -25,7 +25,7 @@ export default function VersionForm({ doc, docs, token, handle }) {
     if (form.get("end")) body.effective_to = form.get("end");
     setPending(true);
     setError("");
-    try { setVersion(await request(path, token, { body })); }
+    try { setVersion(await request(path, sessionId, { body })); }
     catch (e) { handle(e, setError); }
     finally { setPending(false); }
   }

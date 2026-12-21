@@ -18,7 +18,7 @@ import {
   Menu,
   X,
 } from "lucide-react";
-import { request, readAnswer } from "../lib/api";
+import { request, readAnswer, restoreSession } from "../lib/api";
 import VersionForm from "../components/VersionForm";
 import { Logo, Pdf } from "../components/Artwork";
 import {
@@ -38,22 +38,49 @@ export default function Workspace() {
   useEffect(() => {
     try { setDark(localStorage.getItem("clarity-theme") === "dark"); } catch {}
   }, []);
-  function signOut(reason = "") {
-    setNotice(reason);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    const ac = new AbortController();
+    restoreSession(ac.signal).then(profile => {
+      if (!ac.signal.aborted) setAuth(profile);
+    }).catch(e => {
+      if (!ac.signal.aborted && e.status !== 401) setNotice(e.message);
+    }).finally(() => { if (!ac.signal.aborted) setLoading(false); });
+    return () => ac.abort();
+  }, []);
+
+  async function signOut(reason = "") {
     setAuth(null);
+    setNotice(reason);
+    if (reason) return;
+    setLoading(true);
+    try {
+      await request("/auth/logout", auth.sessionId, { method: "POST" });
+    } catch (error) {
+      setNotice(error.status === 401 ? "Session changed. Reload to check your account."
+        : "Could not confirm sign-out. Clear site cookies before leaving this device.");
+    } finally { setLoading(false); }
   }
+
   useEffect(() => {
     if (!auth) return;
-    const id = setTimeout(() => signOut("Session expired. Sign in again."), auth.expires * 1000);
-    return () => clearTimeout(id);
+    const check = () => {
+      if (Date.now() >= auth.expiresAt) signOut("Session expired. Sign in again.");
+    };
+    const id = setTimeout(check, Math.max(0, auth.expiresAt - Date.now()) + 100);
+    window.addEventListener("focus", check);
+    return () => { clearTimeout(id); window.removeEventListener("focus", check); };
   }, [auth]);
-  if (auth) return <Library user={auth.name} token={auth.token} dark={dark} theme={theme} signOut={signOut} />;
+  if (loading) return <div className={"app" + (dark ? " dark" : "")}>
+    <main className="auth" role="status">Checking session…</main>
+  </div>;
+  if (auth) return <Library user={auth.name} sessionId={auth.sessionId} dark={dark} theme={theme} signOut={signOut} />;
   return <div className={"app" + (dark ? " dark" : "")}>
     <AccountScreen theme={theme} notice={notice} onEnter={setAuth} />
   </div>;
 }
 
-function Library({ user, token, theme, dark, signOut }) {
+function Library({ user, sessionId, theme, dark, signOut }) {
   const [docs, setDocs] = useState([]);
   const [refresh, reload] = useState(0);
   const [problem, setProblem] = useState("");
@@ -107,7 +134,7 @@ function Library({ user, token, theme, dark, signOut }) {
     let id;
     async function load() {
       try {
-        const result = await request("/documents", token, { signal: abort.signal });
+        const result = await request("/documents", sessionId, { signal: abort.signal });
         if (abort.signal.aborted) return;
         const rows = Array.isArray(result) ? result : result.documents ?? result.items;
         if (!Array.isArray(rows)) throw new Error("Unexpected library response.");
@@ -121,7 +148,7 @@ function Library({ user, token, theme, dark, signOut }) {
     }
     load();
     return () => { clearTimeout(id); abort.abort(); };
-  }, [token, refresh]);
+  }, [sessionId, refresh]);
 
   useEffect(() => {
     setFailure("");
@@ -199,7 +226,7 @@ function Library({ user, token, theme, dark, signOut }) {
     try {
       const body = new FormData();
       body.append("file", file);
-      await request("/documents/upload", token, { body });
+      await request("/documents/upload", sessionId, { body });
       close();
       setDrawer("files");
       reload(n => n + 1);
@@ -211,7 +238,7 @@ function Library({ user, token, theme, dark, signOut }) {
     if (saving) return;
     setSaving(true);
     try {
-      await request("/documents/" + target.id, token, { method: "DELETE" });
+      await request("/documents/" + target.id, sessionId, { method: "DELETE" });
     } catch (e) { handle(e, setFailure); return; }
     finally { setSaving(false); }
     reload(n => n + 1);
@@ -250,7 +277,7 @@ function Library({ user, token, theme, dark, signOut }) {
         setMessages(prev => [...prev.slice(0, -1), { ...reply, ...fields }]);
     }
     try {
-      const stream = await request("/chat/stream", token, { body, signal: abort.signal, stream: true });
+      const stream = await request("/chat/stream", sessionId, { body, signal: abort.signal, stream: true });
       const result = await readAnswer(stream, text => replace({ text }));
       if (controller.current !== abort) return;
       const message = { q, ...result, busy: false };
@@ -526,7 +553,7 @@ function Library({ user, token, theme, dark, signOut }) {
                 <button className="secondary" onClick={() => {
                   setScope([target.id]); setDrawer(false); close();
                 }}>Use only this PDF</button>
-                <VersionForm doc={target} docs={ready} token={token} handle={handle} />
+                <VersionForm doc={target} docs={ready} sessionId={sessionId} handle={handle} />
               </>}
               <button
                 className="secondary danger"

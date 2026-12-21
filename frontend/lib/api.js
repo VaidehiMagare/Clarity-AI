@@ -1,14 +1,14 @@
-// The bearer token belongs to the signed-in component and never enters web storage.
-export async function request(path, token, { body, method, signal, stream } = {}) {
+export async function request(path, sessionId, { body, method, signal, stream } = {}) {
   const headers = { Accept: stream ? "text/event-stream" : "application/json" };
-  if (token) headers.Authorization = "Bearer " + token;
+  headers["X-Clarity-Client"] = "web";
+  if (sessionId) headers["X-Clarity-Session"] = sessionId;
   if (body && !(body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(body);
   }
   const response = await fetch("/api" + path, {
     method: method || (body ? "POST" : "GET"),
-    headers, body, signal, cache: "no-store", credentials: "omit",
+    headers, body, signal, cache: "no-store", credentials: "same-origin",
   });
   if (!response.ok) {
     const { detail } = await response.json().catch(() => ({}));
@@ -29,10 +29,13 @@ export async function request(path, token, { body, method, signal, stream } = {}
 }
 
 export async function signIn(email, password) {
-  const result = await request("/auth/login", null, { body: { email, password } });
-  if (!result.access_token) throw new Error("Sign-in failed.");
-  const profile = await request("/auth/me", result.access_token);
-  return { token: result.access_token, name: profile.full_name, expires: result.expires_in };
+  await request("/auth/login", null, { body: { email, password } });
+  return restoreSession();
+}
+
+export async function restoreSession(signal) {
+  const profile = await request("/auth/me", null, { signal });
+  return { name: profile.full_name, sessionId: profile.session, expiresAt: profile.expiresAt };
 }
 
 // A network read may contain partial frames, split Unicode or several events.
