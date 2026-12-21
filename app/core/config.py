@@ -2,7 +2,12 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import (
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -241,3 +246,46 @@ class LLMSettings(BaseSettings):
             )
 
         return value
+
+class RAGSettings(BaseSettings):
+    """Configuration for retrieval-augmented generation."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Minimum best-match similarity before attempting generation.
+    rag_min_similarity: float = Field(
+        default=0.49,
+        ge=0.0,
+        le=1.0,
+    )
+
+    # Maximum candidate passages retrieved from PostgreSQL.
+    rag_retrieval_limit: int = Field(
+        default=10,
+        ge=1,
+        le=20,
+    )
+
+    # Maximum unique passages included in the LLM context.
+    rag_max_context_chunks: int = Field(
+        default=6,
+        ge=1,
+        le=20,
+    )
+
+    @model_validator(mode="after")
+    def validate_context_limit(self):
+        """Ensure context size does not exceed retrieval size."""
+
+        if self.rag_max_context_chunks > self.rag_retrieval_limit:
+            raise ValueError(
+                "Context chunk limit cannot exceed retrieval limit."
+            )
+
+        return self
