@@ -35,6 +35,11 @@ from app.services.storage import (
     save_document_async,
 )
 
+from app.services.document_versions import (
+    VersionConflictError,
+    ensure_document_deletable,
+)
+
 
 router = APIRouter(
     prefix="/documents",
@@ -308,6 +313,20 @@ async def delete_document(
         db,
         current_user.id,
     )
+
+    # Prevent accidental deletion of linked document versions.
+    try:
+        await ensure_document_deletable(
+            db=db,
+            user_id=current_user.id,
+            document_id=document_id,
+        )
+
+    except VersionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
 
     # Delete only a document owned by the authenticated user.
     statement = (
