@@ -6,6 +6,9 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.rate_limit import get_rate_limiter
+from app.core.rate_limit import SlidingWindowRateLimiter
+
 from app.db.session import engine, get_db
 from app.main import app
 
@@ -16,6 +19,24 @@ def anyio_backend():
 
     return "asyncio"
 
+
+
+@pytest.fixture(autouse=True)
+def isolated_rate_limiter(monkeypatch):
+    """Provide independent rate-limit counters for every test."""
+
+    limiter = SlidingWindowRateLimiter(
+        window_seconds=60,
+        max_keys=10000,
+    )
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_rate_limiter,
+        lambda: limiter,
+    )
+
+    return limiter
 
 @pytest.fixture
 def background_processor(monkeypatch):

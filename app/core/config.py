@@ -289,3 +289,65 @@ class RAGSettings(BaseSettings):
             )
 
         return self
+
+
+
+class RateLimitSettings(BaseSettings):
+    """Configurable API request limits."""
+
+    model_config = SettingsConfigDict(
+        env_file=BASE_DIR / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    # Duration of the rolling request window.
+    rate_limit_window_seconds: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+    )
+
+    # Maximum registrations from one IP address.
+    rate_limit_register: int = Field(
+        default=5,
+        ge=1,
+        le=1000,
+    )
+
+    # Maximum login attempts from one IP address.
+    rate_limit_login: int = Field(
+        default=10,
+        ge=1,
+        le=1000,
+    )
+
+    # Maximum PDF uploads per authenticated user.
+    rate_limit_upload: int = Field(
+        default=10,
+        ge=1,
+        le=1000,
+    )
+
+    # Maximum semantic searches per user.
+    rate_limit_search: int = Field(
+        default=30,
+        ge=1,
+        le=1000,
+    )
+
+    # Shared quota for regular and streaming chat.
+    rate_limit_chat: int = Field(
+        default=15,
+        ge=1,
+        le=1000,
+    )
+
+    # Maximum number of active rate-limit identities.
+    rate_limit_max_keys: int = Field(
+        default=10000,
+        ge=1,
+        le=100000,
+    )

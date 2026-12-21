@@ -24,6 +24,8 @@ from app.schemas.search import (
 from app.services.embeddings import EmbeddingError
 from app.services.retrieval import retrieve_chunks
 
+from app.api.rate_limit import limit_search
+
 
 router = APIRouter(
     prefix="/search",
@@ -35,7 +37,12 @@ router = APIRouter(
     "",
     response_model=SearchResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(limit_search)],
+    responses={
+        429: {"description": "Search rate limit exceeded"},
+    },
 )
+
 async def search_documents(
     search_data: SearchRequest,
     response: Response,

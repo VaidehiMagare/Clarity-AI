@@ -40,6 +40,8 @@ from app.services.document_versions import (
     ensure_document_deletable,
 )
 
+from app.api.rate_limit import limit_upload
+
 
 router = APIRouter(
     prefix="/documents",
@@ -111,7 +113,12 @@ async def check_upload_limits(
     "/upload",
     response_model=DocumentResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_upload)],
+    responses={
+        429: {"description": "Upload rate limit exceeded"},
+    },
 )
+
 async def upload_document(
     file: UploadFile,
     background_tasks: BackgroundTasks,

@@ -33,6 +33,8 @@ from app.services.embeddings import EmbeddingError
 from app.services.rag import generate_rag_answer
 from app.services.streaming import stream_answer
 
+from app.api.rate_limit import limit_chat
+
 router = APIRouter(
     prefix="/chat",
     tags=["Chat"],
@@ -43,7 +45,12 @@ router = APIRouter(
     "",
     response_model=ChatResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(limit_chat)],
+    responses={
+        429: {"description": "Chat rate limit exceeded"},
+    },
 )
+
 async def chat_with_documents(
     request: ChatRequest,
     response: Response,
@@ -114,6 +121,7 @@ async def chat_with_documents(
     "/stream",
     response_class=StreamingResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(limit_chat)],
     responses={
         200: {
             "description": "Streaming document answer",
@@ -124,7 +132,10 @@ async def chat_with_documents(
                     }
                 }
             },
-        }
+        },
+        429: {
+            "description": "Chat rate limit exceeded",
+        },
     },
 )
 async def stream_chat_with_documents(

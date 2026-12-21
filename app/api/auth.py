@@ -24,6 +24,11 @@ from app.schemas import (
     UserResponse,
 )
 
+from app.api.rate_limit import (
+    limit_login,
+    limit_registration,
+)
+
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"],
@@ -44,6 +49,10 @@ DUMMY_HASH = password_hasher.hash(
     "/register",
     response_model=UserResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_registration)],
+    responses={
+        429: {"description": "Registration rate limit exceeded"},
+    },
 )
 async def register_user(
     user_data: UserRegister,
@@ -93,7 +102,12 @@ async def register_user(
     "/login",
     response_model=TokenResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(limit_login)],
+    responses={
+        429: {"description": "Login rate limit exceeded"},
+    },
 )
+
 async def login_user(
     user_data: UserLogin,
     response: Response,
