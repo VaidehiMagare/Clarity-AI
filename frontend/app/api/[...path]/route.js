@@ -5,9 +5,10 @@ const backend = (process.env.CLARITY_API_URL || "http://127.0.0.1:8000").replace
 const cookie = "clarity_session";
 const noStore = { "Cache-Control": "no-store" };
 const routes = {
-  GET: /^(health|auth\/me|documents(?:\/[a-f0-9-]{36}(?:\/versions?)?)?)$/,
-  POST: /^(auth\/(login|register|logout)|chat(?:\/stream)?|search|documents\/(upload|[a-f0-9-]{36}\/version))$/,
-  DELETE: /^documents\/[a-f0-9-]{36}$/,
+  GET: /^(conversations(?:\/[a-f0-9-]{36})?|health|auth\/me|documents(?:\/[a-f0-9-]{36}(?:\/versions?)?)?)$/,
+  POST: /^(conversations|auth\/(login|register|logout)|chat(?:\/stream)?|search|documents\/(upload|[a-f0-9-]{36}\/version))$/,
+  PATCH: /^conversations\/[a-f0-9-]{36}$/,
+  DELETE: /^(documents|conversations)\/[a-f0-9-]{36}$/,
 };
 
 function fail(status, detail) {
@@ -48,7 +49,14 @@ async function proxy(req, context) {
   }
   if (token) headers.set("Authorization", "Bearer " + token);
   try {
-    const upstream = await fetch(backend + "/" + path, {
+    const url = new URL(backend + "/" + path);
+    if (path === "conversations" && req.method === "GET") {
+      for (const key of ["limit", "offset"]) {
+        const value = req.nextUrl.searchParams.get(key);
+        if (value !== null) url.searchParams.set(key, value);
+      }
+    }
+    const upstream = await fetch(url, {
       method: req.method, headers, signal: req.signal, cache: "no-store",
       redirect: "error", ...(req.body ? {body: req.body, duplex: "half"} : {}),
     });
@@ -77,4 +85,4 @@ async function proxy(req, context) {
   }
 }
 
-export { proxy as GET, proxy as POST, proxy as DELETE };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as DELETE };

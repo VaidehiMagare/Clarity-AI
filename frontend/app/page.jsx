@@ -12,13 +12,13 @@ import {
   MessageSquareText,
   SquarePen,
   CircleHelp,
-  RotateCcw,
   LogOut,
   Check,
   Menu,
   X,
 } from "lucide-react";
 import { request, readAnswer, restoreSession } from "../lib/api";
+import { historyList, restoreChat, rememberChat, lastChat } from "../lib/history";
 import VersionForm from "../components/VersionForm";
 import { Logo, Pdf } from "../components/Artwork";
 import {
@@ -55,6 +55,7 @@ export default function Workspace() {
     if (reason) return;
     setLoading(true);
     try {
+      rememberChat(null);
       await request("/auth/logout", auth.sessionId, { method: "POST" });
     } catch (error) {
       setNotice(error.status === 401 ? "Session changed. Reload to check your account."
@@ -118,7 +119,42 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   const [session, newSession] = useState(0);
   const [toast, notify] = useState("");
   const controller = useRef(null);
-  const busy = messages.at(-1)?.busy;
+  const [listing, setListing] = useState(true);
+  const [historyError, historyFailed] = useState("");
+  const [attempt, retryHistory] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const loading = listing || active.unloaded;
+  const busy = loading || editing || messages.at(-1)?.busy;
+
+  useEffect(() => {
+    const ac = new AbortController();
+    if (!listing) return;
+    historyList(sessionId, ac.signal).then(rows => {
+      if (ac.signal.aborted) return;
+      const saved = rows.map(row => ({ ...blankChat(row.id), title: row.title,
+        remoteId: row.id, unloaded: true }));
+      const previous = saved.find(c => c.id === lastChat());
+      setChats(previous ? saved : [blankChat("first"), ...saved]);
+      setActiveId(previous?.id ?? "first");
+      setListing(false);
+    }).catch(e => { if (!ac.signal.aborted) handle(e, historyFailed); });
+    return () => ac.abort();
+  }, [sessionId, listing, attempt]);
+
+  useEffect(() => {
+    if (listing) return;
+    rememberChat(active.remoteId);
+    if (!active.unloaded) return;
+    const ac = new AbortController();
+    request("/conversations/" + active.remoteId, sessionId, { signal: ac.signal })
+      .then(restoreChat).then(detail => {
+        if (!ac.signal.aborted)
+          setChats(rows => rows.map(c => c.id === activeId ? { ...c, ...detail, unloaded: false } : c));
+      }).catch(e => {
+        if (!ac.signal.aborted) handle(e, historyFailed);
+      });
+    return () => ac.abort();
+  }, [sessionId, activeId, active.remoteId, active.unloaded, listing, attempt]);
   const ready = docs.filter((doc) => doc.status === "PROCESSED");
   const period = active.period;
   const setPeriod = value => updateField("period", value);
@@ -174,12 +210,12 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   function close() {
     setModal("");
   }
-  function switchChat(id) {
-    if (busy) return;
+  function switchChat(id, force = false) {
+    if (busy && !force) return;
     if (id === "new") {
       id = crypto.randomUUID();
       const next = blankChat(id);
-      setChats((prev) => [next, ...prev]);
+      setChats(prev => [next, ...prev.filter(c => c.remoteId)]);
     }
     setActiveId(id);
     setFilter("");
@@ -189,27 +225,30 @@ function Library({ user, sessionId, theme, dark, signOut }) {
     close();
   }
 
-  function deleteChat() {
-    const remaining = chats.filter((chat) => chat.id !== target.id);
-    if (!remaining.length) remaining.push(blankChat(crypto.randomUUID()));
-    setChats(remaining);
-    if (activeId === target.id) switchChat(remaining[0].id);
-    close();
-    setTarget(null);
-  }
-
-  function reset() {
-    controller.current?.abort();
-    controller.current = null;
-    setTarget(null);
-    setChats([blankChat("first")]);
-    setActiveId("first");
-    setDrawer(false);
-    setFilter("");
-    openMobile(false);
-    newSession((n) => n + 1);
-    close();
-    notify("");
+  async function manageChat(title) {
+    if (busy) return;
+    setEditing(true);
+    setFailure("");
+    try {
+      if (target.remoteId) {
+        await request("/conversations/" + target.remoteId, sessionId,
+          title ? { method: "PATCH", body: { title } } : { method: "DELETE" });
+      }
+      if (title) {
+        setChats(rows => rows.map(c => c.id === target.id ? { ...c, title } : c));
+      } else {
+        const remaining = chats.filter(c => c.id !== target.id);
+        if (!remaining.length) remaining.push(blankChat(crypto.randomUUID()));
+        setChats(remaining);
+        if (activeId === target.id) switchChat(remaining[0].id, true);
+      }
+      close();
+      setTarget(null);
+    } catch (e) {
+      handle(e, setFailure);
+    } finally {
+      setEditing(false);
+    }
   }
 
   // "all" includes future uploads. An array pins this chat to exact file IDs.
@@ -257,7 +296,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
     setDrawer("sources");
   }
   async function ask(q) {
-    if (controller.current || !subset.length) return;
+    if (busy || controller.current || !subset.length) return;
     const ids = subset.map(d => d.id);
     if (period.mode === "AS_OF" && !period.as_of) return notify("Choose a historical date.");
     if (period.mode === "COMPARE" && ids.length < 2)
@@ -277,11 +316,27 @@ function Library({ user, sessionId, theme, dark, signOut }) {
         setMessages(prev => [...prev.slice(0, -1), { ...reply, ...fields }]);
     }
     try {
+      let remoteId = active.remoteId;
+      if (!remoteId) {
+        const created = await request("/conversations", sessionId, {
+          body: active.title ? { title: active.title } : {}, signal: abort.signal,
+        });
+        if (controller.current !== abort) return;
+        remoteId = created.id;
+        updateField("remoteId", remoteId);
+      }
+      body.conversation_id = remoteId;
       const stream = await request("/chat/stream", sessionId, { body, signal: abort.signal, stream: true });
       const result = await readAnswer(stream, text => replace({ text }));
       if (controller.current !== abort) return;
       const message = { q, ...result, busy: false };
       replace(message);
+      setChats(rows => {
+        const current = rows.find(c => c.id === activeId);
+        const title = !current.title || current.title === "New chat"
+          ? Array.from(q.trim().split(/\s+/).join(" ")).slice(0, 80).join("") : current.title;
+        return [{ ...current, title }, ...rows.filter(c => c.id !== activeId)];
+      });
       setSelection({ message, index: 0 });
     } catch (e) {
       if (controller.current === abort)
@@ -464,7 +519,22 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                   ))}
                   {problem && <button onClick={() => reload(n => n+1)}>{problem} Retry</button>}
                 </div>
-                {!messages.length ? (
+                {loading ? (
+                  <div className="home" role="status">
+                    {historyError ? <>
+                      <p>{historyError}</p>
+                      <button className="secondary" onClick={() => {
+                        historyFailed("");
+                        retryHistory(n => n + 1);
+                      }}>Retry history</button>
+                      {!listing && <button className="secondary" onClick={() => {
+                        rememberChat(null);
+                        historyFailed("");
+                        setListing(true);
+                      }}>Back to chats</button>}
+                    </> : "Loading conversations…"}
+                  </div>
+                ) : !messages.length ? (
                   <div className="home">
                     <Welcome
                       person={user}
@@ -482,7 +552,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                     <div className="reply">{composer}</div>
                   </>
                 )}
-                <footer>Questions and excerpts go to Groq. Chats clear on reload.</footer>
+                <footer>Questions and excerpts go to Groq. Chats are saved to your account.</footer>
               </main>
               {drawer && (
                 <>
@@ -600,63 +670,41 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                 </p>
                 <p>
                   Files stay in your account. Questions and relevant excerpts go to Groq for answers.
-                  Each question stands alone. For comparisons, select individual files and choose Compare PDFs.
+                  Saved answers and excerpts remain until you delete the chat. Each question stands alone. For comparisons, select individual files and choose Compare PDFs.
                 </p>
               </div>
-              <button className="secondary" onClick={() => setModal("reset")}>
-                <RotateCcw />
-                Clear chats
-              </button>
             </Dialog>
           )}
 
           {modal === "manage" && (
-            <Dialog title="Manage chat" close={close}>
+            <Dialog title="Manage chat" close={() => !editing && close()}>
+              {failure && <p role="alert">{failure}</p>}
               <form onSubmit={(event) => {
                 event.preventDefault();
                 const title = event.currentTarget.elements.chatTitle.value.trim();
                 if (!title) return;
-                setChats((prev) => prev.map((c) => c.id === target.id ? { ...c, title } : c));
-                close();
+                manageChat(title);
               }}>
                 <input className="search" name="chatTitle" aria-label="Chat title"
                   required maxLength={80} defaultValue={titleOf(target).slice(0, 80)} />
-                <button type="submit" className="secondary">Save name</button>
+                <button type="submit" className="secondary" disabled={editing}>Save name</button>
               </form>
-              <button className="secondary danger" onClick={() => setModal("deleteChat")}>
+              <button className="secondary danger" disabled={editing} onClick={() => setModal("deleteChat")}>
                 <Trash2 /> Delete chat
               </button>
             </Dialog>
           )}
           {modal === "deleteChat" && (
-            <Dialog title="Delete chat?" close={close}>
+            <Dialog title="Delete chat?" close={() => !editing && close()}>
+              {failure && <p role="alert">{failure}</p>}
               <p>Delete “{titleOf(target)}” and its messages? All PDFs will stay in Files.</p>
-              <button className="primary red" onClick={deleteChat}>Confirm deletion</button>
+              <button className="primary red" disabled={editing} onClick={() => manageChat(null)}>Confirm deletion</button>
             </Dialog>
           )}
 
-          {modal === "reset" && (
-            <Dialog title="Clear chats?" close={close}>
-              <p>
-                Clear the chats in this tab? Your PDFs will remain in your library.
-              </p>
-              <div className="row">
-                <button className="secondary" onClick={close}>
-                  Cancel
-                </button>
-                <button className="primary" onClick={reset}>
-                  Reset
-                </button>
-              </div>
-            </Dialog>
-          )}
           {modal === "account" && (
             <Dialog title={user} close={close}>
-              <p>Personal workspace · Chats last until reload</p>
-              <button className="secondary" onClick={() => setModal("reset")}>
-                <RotateCcw />
-                Clear chats
-              </button>
+              <p>Personal workspace · Saved chats</p>
               <button
                 className="secondary"
                 onClick={() => {

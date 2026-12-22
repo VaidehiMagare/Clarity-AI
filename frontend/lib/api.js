@@ -61,10 +61,7 @@ export async function readAnswer(body, onText) {
           onText(text);
         }
         if (event === "citations") {
-          sources = data.citations.map(c => ({
-            id: c.source_id, name: c.filename, page: c.page_number, quote: c.excerpt,
-            title: c.version_number ? "Version " + c.version_number + " · " + c.effective_from : "Excerpt",
-          }));
+          sources = data.citations.map(sourceFromCitation);
         }
         if (event === "done") {
           if (!text || !sources || (data.has_answer && !sources.length))
@@ -89,4 +86,12 @@ export async function checkFile(file) {
   if ((await file.slice(0, 5).text()) !== "%PDF-")
     return "The file has no PDF header. Try another PDF.";
   return "";
+}
+
+export function sourceFromCitation(c) {
+  return {
+    id: c.source_id, name: c.filename, page: c.page_number, quote: c.excerpt,
+    title: c.version_number ? "Version " + c.version_number +
+      (c.effective_from ? " · " + c.effective_from : "") : "Excerpt",
+  };
 }
