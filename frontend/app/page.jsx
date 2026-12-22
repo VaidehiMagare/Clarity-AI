@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { request, readAnswer, restoreSession } from "../lib/api";
 import { historyList, restoreChat, rememberChat, lastChat } from "../lib/history";
+import { chatBody } from "../lib/chatBody";
 import PdfPreview from "../components/PdfPreview";
 import VersionForm from "../components/VersionForm";
 import { Logo, Pdf } from "../components/Artwork";
@@ -95,7 +96,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   const [filter, setFilter] = useState("");
 
   function blankChat(id) {
-    return { id, title: "", scope: "all", period: { mode: "CURRENT" }, messages: [], selection: null };
+    return { id, title: "", scope: "all", messages: [], selection: null };
   }
   function titleOf(chat) {
     return chat.title || chat.messages[0]?.q || "New chat";
@@ -158,8 +159,6 @@ function Library({ user, sessionId, theme, dark, signOut }) {
     return () => ac.abort();
   }, [sessionId, activeId, active.remoteId, active.unloaded, listing, attempt]);
   const ready = docs.filter((doc) => doc.status === "PROCESSED");
-  const period = active.period;
-  const setPeriod = value => updateField("period", value);
 
   function handle(error, display) {
     if (error.status === 401) signOut("Session expired. Sign in again.");
@@ -299,15 +298,8 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   }
   async function ask(q) {
     if (busy || controller.current || !subset.length) return;
-    const ids = subset.map(d => d.id);
-    if (period.mode === "AS_OF" && !period.as_of) return notify("Choose a historical date.");
-    if (period.mode === "COMPARE" && ids.length < 2)
-      return notify("Select at least two specific PDFs in Files for comparison.");
-    if (period.comparison_start && period.comparison_end && period.comparison_start > period.comparison_end)
-      return notify("Choose a start date before the end date.");
-    const body = { query: q, ...Object.fromEntries(Object.entries(period).filter(([,v]) => v)) };
-    if (scope !== "all" || period.mode === "COMPARE") body.document_ids = ids;
-    if (scope !== "all" && period.mode === "CURRENT") body.read_selected = true;
+    const body = chatBody(q, scope, subset);
+    if (!body) return;
     const abort = new AbortController();
     controller.current = abort;
     setDrawer(false);
@@ -506,31 +498,11 @@ function Library({ user, sessionId, theme, dark, signOut }) {
             </header>
             <div className="body">
               <main className="chat">
-                <div className="period">
-                  <select aria-label="Policy mode" value={period.mode} disabled={busy}
-                    onChange={e => setPeriod({ mode: e.target.value })}>
-                    <option value="CURRENT">{scope === "all" ? "Current" : "Selected PDFs"}</option>
-                    <option value="AS_OF">As of date</option>
-                    <option value="COMPARE">Compare PDFs</option>
-                  </select>
-                  {scope !== "all" && period.mode === "CURRENT" && (
-                    <span>Reading selected files as written, including older versions.</span>
-                  )}
-                  {(period.mode === "AS_OF" ? ["as_of"] : period.mode === "COMPARE" ?
-                    ["comparison_start", "comparison_end"] : []).map(key => (
-                    <label key={key}>{key === "as_of" ? "On" : key.endsWith("start") ? "From" : "To"}
-                      <input type="date" disabled={busy} value={period[key] || ""}
-                        onChange={e => setPeriod({ ...period, [key]: e.target.value })} />
-                    </label>
-                  ))}
-                  {scope !== "all" && period.mode === "AS_OF" && (
-                    <button className="readSelected" disabled={busy} onClick={() => setPeriod({ mode: "CURRENT" })}
-                      title="Clear the date filter and read the selected files as written">
-                      Read selected PDFs without date filter
-                    </button>
-                  )}
-                  {problem && <button onClick={() => reload(n => n+1)}>{problem} Retry</button>}
-                </div>
+                {problem && (
+                  <button className="libraryRetry" onClick={() => reload(n => n + 1)}>
+                    {problem} Retry
+                  </button>
+                )}
                 {loading ? (
                   <div className="home" role="status">
                     {historyError ? <>
@@ -639,7 +611,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
               }}>View PDF</button>
               {target.status === "PROCESSED" && <>
                 <button className="secondary" onClick={() => {
-                  setScope([target.id]); setPeriod({ mode: "CURRENT" }); setDrawer(false); close();
+                  setScope([target.id]); setDrawer(false); close();
                 }}>Use only this PDF</button>
                 <VersionForm doc={target} docs={ready} sessionId={sessionId} handle={handle} />
               </>}
@@ -688,9 +660,9 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                 </p>
                 <p>
                   Files stay in your account. Questions and relevant excerpts go to Groq for answers.
-                  Select individual PDFs to read them as written. For current policies,
-                  choose All documents and Current. Use As of date to check a past date.
-                  Saved answers and excerpts remain until you delete the chat. Each question stands alone. For comparisons, select individual files and choose Compare PDFs.
+                  All documents uses the current versions of linked policies.
+                  Select specific PDFs to read older versions or ask for a comparison.
+                  Saved answers and excerpts remain until you delete the chat. Each question stands alone.
                 </p>
               </div>
             </Dialog>
