@@ -1,5 +1,5 @@
-export async function request(path, sessionId, { body, method, signal, stream } = {}) {
-  const headers = { Accept: stream ? "text/event-stream" : "application/json" };
+export async function request(path, sessionId, { body, method, signal, stream, pdf } = {}) {
+  const headers = { Accept: pdf ? "application/pdf" : stream ? "text/event-stream" : "application/json" };
   headers["X-Clarity-Client"] = "web";
   if (sessionId) headers["X-Clarity-Session"] = sessionId;
   if (body && !(body instanceof FormData)) {
@@ -19,6 +19,11 @@ export async function request(path, sessionId, { body, method, signal, stream } 
     throw Object.assign(new Error(message || "Request failed (" + response.status + ")."), {
       status: response.status,
     });
+  }
+  if (pdf) {
+    if (response.headers.get("content-type")?.split(";")[0] !== "application/pdf")
+      throw new Error("Unexpected PDF response.");
+    return response.blob();
   }
   if (stream) {
     if (!response.headers.get("content-type")?.startsWith("text/event-stream"))
@@ -90,6 +95,7 @@ export async function checkFile(file) {
 
 export function sourceFromCitation(c) {
   return {
+    ...(c.document_id ? { documentId: c.document_id } : {}),
     id: c.source_id, name: c.filename, page: c.page_number, quote: c.excerpt,
     title: c.version_number ? "Version " + c.version_number +
       (c.effective_from ? " · " + c.effective_from : "") : "Excerpt",

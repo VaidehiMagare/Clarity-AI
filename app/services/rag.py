@@ -117,6 +117,8 @@ def validate_generated_answer(
     raw_answer: str,
     context: SelectedContext,
     versions: dict[UUID, VersionCandidate] | None = None,
+    *,
+    warning_ids: frozenset[UUID] = frozenset(),
 ) -> RAGAnswer:
     """Validate generated claims and reconstruct their citations."""
 
@@ -202,6 +204,14 @@ def validate_generated_answer(
                 )
             )
 
+    # A stale PDF unrelated to the cited answer should not trigger a warning.
+    if any(c.document_id in warning_ids for c in citations):
+        answer_parts.insert(
+            0,
+            "A cited PDF is outside the current policy or the selection omits "
+            "an active provision. This answer describes the selected files only.",
+        )
+
     return RAGAnswer(
         answer="\n\n".join(answer_parts),
         citations=tuple(citations),
@@ -221,6 +231,7 @@ async def generate_rag_answer(
     embedding_provider: EmbeddingProvider | None = None,
     llm_provider: LLMProvider | None = None,
     settings: RAGSettings | None = None,
+    read_selected: bool = False,
 ) -> RAGAnswer:
     """Retrieve relevant evidence and generate a grounded answer."""
 
@@ -252,6 +263,7 @@ async def generate_rag_answer(
         comparison_end=comparison_end,
         limit=config.rag_retrieval_limit,
         provider=embedding_provider,
+        **({"read_selected": True} if read_selected else {}),
     )
 
     if not retrieval.chunks:
@@ -317,6 +329,7 @@ async def generate_rag_answer(
         as_of=as_of,
         comparison_start=comparison_start,
         comparison_end=comparison_end,
+        **({"read_selected": True} if read_selected else {}),
     )
 
     # Step 5: Generate an answer using the language model.
@@ -326,8 +339,14 @@ async def generate_rag_answer(
         provider=llm_provider,
     )
 
+    warning_ids = frozenset(
+        doc.document_id for doc in retrieval.documents
+        if read_selected and doc.incomplete_or_outdated
+    )
+
     # Step 6: Validate the returned citation references.
     return validate_generated_answer(
+        warning_ids=warning_ids,
         raw_answer=raw_answer,
         context=context,
         versions=versions,

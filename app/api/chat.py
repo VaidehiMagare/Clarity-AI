@@ -79,6 +79,7 @@ async def chat_with_documents(
             comparison_end=request.comparison_end,
             embedding_provider=embedding_provider,
             llm_provider=llm_provider,
+            **({"read_selected": True} if request.read_selected else {}),
         )
 
     except EmbeddingError as exc:
@@ -172,6 +173,7 @@ async def stream_chat_with_documents(
             comparison_end=request.comparison_end,
             embedding_provider=embedding_provider,
             llm_provider=llm_provider,
+            **({"read_selected": True} if request.read_selected else {}),
         )
 
         await save_turn(db, user_id, request, ChatResponse.model_validate(result))

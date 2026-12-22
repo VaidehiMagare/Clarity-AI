@@ -80,6 +80,7 @@ def build_grounded_prompt(
     as_of: date | None = None,
     comparison_start: date | None = None,
     comparison_end: date | None = None,
+    read_selected: bool = False,
 ) -> GroundedPrompt:
     """Build a structured prompt with traceable source references."""
 
@@ -155,7 +156,7 @@ def build_grounded_prompt(
 
     payload = {
         "question": query.strip(),
-        "retrieval_mode": mode.value,
+        "retrieval_mode": "SELECTED" if read_selected else mode.value,
         "as_of": as_of.isoformat() if as_of else None,
         "comparison_start": (
             comparison_start.isoformat()
@@ -171,7 +172,14 @@ def build_grounded_prompt(
     }
 
     return GroundedPrompt(
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=SYSTEM_PROMPT + (
+            "\nSELECTED mode reports only what the chosen PDFs say. "
+            "For versioned policies, identify the version or effective date in each claim. "
+            "Do not assert that a selected version is current. If a requested year "
+            "is unsupported, return empty claims. Distinguish different versions "
+            "and never infer missing provisions from an amendment."
+            if read_selected else ""
+        ),
         user_prompt=json.dumps(
             payload,
             ensure_ascii=False,

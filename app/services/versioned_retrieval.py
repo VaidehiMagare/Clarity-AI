@@ -35,6 +35,7 @@ class EligibleDocument:
 
     document_id: UUID
     version: VersionCandidate | None
+    incomplete_or_outdated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +63,12 @@ def choose_eligible_documents(
     comparison_start: date | None = None,
     comparison_end: date | None = None,
     today: date | None = None,
+    read_selected: bool = False,
 ) -> list[EligibleDocument]:
     """Resolve applicable versions while respecting PDF selection."""
+
+    if read_selected and (not document_ids or mode != VersionMode.CURRENT):
+        raise ValueError("Explicit PDF selection is required without date filters.")
 
     if document_ids is not None and not document_ids:
         raise ValueError(
@@ -136,6 +141,24 @@ def choose_eligible_documents(
             today=today,
         )
 
+        if read_selected:
+            # Other versions inform the warning only. Never retrieve their text.
+            chosen = [
+                v for v in family_versions
+                if v.document_id in selected_ids and v.document_id in processed_ids
+            ]
+            active_ids = {v.document_id for v in applicable}
+            partial = not active_ids.issubset({v.document_id for v in chosen})
+            eligible.extend(
+                EligibleDocument(
+                    document_id=v.document_id,
+                    version=v,
+                    incomplete_or_outdated=partial or v.document_id not in active_ids,
+                )
+                for v in chosen
+            )
+            continue
+
         if mode != VersionMode.COMPARE:
 
             # Avoid answering from an incomplete active policy.
@@ -183,6 +206,7 @@ async def get_eligible_documents(
     comparison_start: date | None = None,
     comparison_end: date | None = None,
     today: date | None = None,
+    read_selected: bool = False,
 ) -> list[EligibleDocument]:
     """Load owned documents and resolve applicable versions."""
 
@@ -238,6 +262,7 @@ async def get_eligible_documents(
         comparison_start=comparison_start,
         comparison_end=comparison_end,
         today=today,
+        read_selected=read_selected,
     )
 
 
@@ -253,6 +278,7 @@ async def retrieve_versioned_chunks(
     limit: int = 10,
     provider: EmbeddingProvider | None = None,
     today: date | None = None,
+    read_selected: bool = False,
 ) -> VersionedRetrieval:
     """Perform semantic search against applicable documents."""
 
@@ -275,6 +301,7 @@ async def retrieve_versioned_chunks(
         comparison_start=comparison_start,
         comparison_end=comparison_end,
         today=today,
+        **({"read_selected": True} if read_selected else {}),
     )
 
     # Never widen an empty selection to all documents.

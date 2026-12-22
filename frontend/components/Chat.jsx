@@ -255,8 +255,9 @@ export function Thread({ messages, openSource }) {
   );
 }
 
-export function Sources({ selection, close, choose }) {
+export function Sources({ selection, close, choose, preview }) {
   const list = selection?.message.sources || [];
+  const current = list[selection?.index];
   const active = useRef(null);
   useEffect(() => {
     active.current?.scrollIntoView({ block: "nearest" });
@@ -281,6 +282,11 @@ export function Sources({ selection, close, choose }) {
       ) : (
         <>
           <p>{selection.message.q}</p>
+          {current?.documentId && (
+            <button className="secondary openOriginal" onClick={() => preview({
+              id: current.documentId, name: current.name, page: current.page,
+            })}>View PDF · page {current.page}</button>
+          )}
           {list.map((s, i) => (
             <button
               ref={i === selection.index ? active : null}

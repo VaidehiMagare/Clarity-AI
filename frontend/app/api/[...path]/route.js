@@ -5,7 +5,7 @@ const backend = (process.env.CLARITY_API_URL || "http://127.0.0.1:8000").replace
 const cookie = "clarity_session";
 const noStore = { "Cache-Control": "no-store" };
 const routes = {
-  GET: /^(conversations(?:\/[a-f0-9-]{36})?|health|auth\/me|documents(?:\/[a-f0-9-]{36}(?:\/versions?)?)?)$/,
+  GET: /^(conversations(?:\/[a-f0-9-]{36})?|health|auth\/me|documents(?:\/[a-f0-9-]{36}(?:\/(?:versions?|content))?)?)$/,
   POST: /^(conversations|auth\/(login|register|logout)|chat(?:\/stream)?|search|documents\/(upload|[a-f0-9-]{36}\/version))$/,
   PATCH: /^conversations\/[a-f0-9-]{36}$/,
   DELETE: /^(documents|conversations)\/[a-f0-9-]{36}$/,

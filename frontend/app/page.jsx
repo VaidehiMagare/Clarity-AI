@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { request, readAnswer, restoreSession } from "../lib/api";
 import { historyList, restoreChat, rememberChat, lastChat } from "../lib/history";
+import PdfPreview from "../components/PdfPreview";
 import VersionForm from "../components/VersionForm";
 import { Logo, Pdf } from "../components/Artwork";
 import {
@@ -114,6 +115,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   const [modal, setModal] = useState("");
   const [target, setTarget] = useState(null);
 
+  const [preview, setPreview] = useState(null);
   const [drawer, setDrawer] = useState(false);
 
   const [session, newSession] = useState(0);
@@ -197,7 +199,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
   }, [toast]);
   useEffect(() => {
     const escape = (e) => {
-      if (e.key === "Escape" && !modal) {
+      if (e.key === "Escape" && !modal && !preview) {
         openMobile(false);
         setDrawer(false);
         setFilter("");
@@ -205,7 +207,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [modal]);
+  }, [modal, preview]);
 
   function close() {
     setModal("");
@@ -305,6 +307,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
       return notify("Choose a start date before the end date.");
     const body = { query: q, ...Object.fromEntries(Object.entries(period).filter(([,v]) => v)) };
     if (scope !== "all" || period.mode === "COMPARE") body.document_ids = ids;
+    if (scope !== "all" && period.mode === "CURRENT") body.read_selected = true;
     const abort = new AbortController();
     controller.current = abort;
     setDrawer(false);
@@ -506,10 +509,13 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                 <div className="period">
                   <select aria-label="Policy mode" value={period.mode} disabled={busy}
                     onChange={e => setPeriod({ mode: e.target.value })}>
-                    <option value="CURRENT">Current</option>
+                    <option value="CURRENT">{scope === "all" ? "Current" : "Selected PDFs"}</option>
                     <option value="AS_OF">As of date</option>
                     <option value="COMPARE">Compare PDFs</option>
                   </select>
+                  {scope !== "all" && period.mode === "CURRENT" && (
+                    <span>Reading selected files as written, including older versions.</span>
+                  )}
                   {(period.mode === "AS_OF" ? ["as_of"] : period.mode === "COMPARE" ?
                     ["comparison_start", "comparison_end"] : []).map(key => (
                     <label key={key}>{key === "as_of" ? "On" : key.endsWith("start") ? "From" : "To"}
@@ -517,6 +523,12 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                         onChange={e => setPeriod({ ...period, [key]: e.target.value })} />
                     </label>
                   ))}
+                  {scope !== "all" && period.mode === "AS_OF" && (
+                    <button className="readSelected" disabled={busy} onClick={() => setPeriod({ mode: "CURRENT" })}
+                      title="Clear the date filter and read the selected files as written">
+                      Read selected PDFs without date filter
+                    </button>
+                  )}
                   {problem && <button onClick={() => reload(n => n+1)}>{problem} Retry</button>}
                 </div>
                 {loading ? (
@@ -599,7 +611,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                       ))}
                     </aside>
                   ) : (
-                    <Sources selection={busy ? null : selection}
+                    <Sources preview={setPreview} selection={busy ? null : selection}
                       close={() => setDrawer(false)}
                       choose={(index) => openSource(selection.message, index)} />
                   )}
@@ -607,6 +619,8 @@ function Library({ user, sessionId, theme, dark, signOut }) {
               )}
             </div>
           </section>
+          {preview && <PdfPreview file={preview} sessionId={sessionId}
+            close={() => setPreview(null)} expired={signOut} />}
           {modal === "upload" && (
             <UploadDialog documents={docs} saving={saving} failure={failure} add={add} close={close} />
           )}
@@ -619,9 +633,13 @@ function Library({ user, sessionId, theme, dark, signOut }) {
               <p>
                 {target.error_message || target.status} · {target.chunk_count} passages
               </p>
+              <button className="secondary" onClick={() => {
+                close();
+                setPreview({ id: target.id, name: target.name });
+              }}>View PDF</button>
               {target.status === "PROCESSED" && <>
                 <button className="secondary" onClick={() => {
-                  setScope([target.id]); setDrawer(false); close();
+                  setScope([target.id]); setPeriod({ mode: "CURRENT" }); setDrawer(false); close();
                 }}>Use only this PDF</button>
                 <VersionForm doc={target} docs={ready} sessionId={sessionId} handle={handle} />
               </>}
@@ -670,6 +688,8 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                 </p>
                 <p>
                   Files stay in your account. Questions and relevant excerpts go to Groq for answers.
+                  Select individual PDFs to read them as written. For current policies,
+                  choose All documents and Current. Use As of date to check a past date.
                   Saved answers and excerpts remain until you delete the chat. Each question stands alone. For comparisons, select individual files and choose Compare PDFs.
                 </p>
               </div>

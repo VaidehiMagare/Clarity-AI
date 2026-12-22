@@ -40,6 +40,10 @@ class ChatRequest(BaseModel):
         description="Optional selection of documents.",
     )
 
+    read_selected: bool = Field(
+        default=False, strict=True,
+        description="Read the specified PDFs as written, including older versions.",
+    )
     mode: VersionMode = VersionMode.CURRENT
 
     as_of: date | None = None
@@ -64,6 +68,11 @@ class ChatRequest(BaseModel):
     @model_validator(mode="after")
     def validate_version_selection(self):
         """Reuse the existing document version validation rules."""
+
+        if self.read_selected and (
+            not self.document_ids or self.mode != VersionMode.CURRENT
+        ):
+            raise ValueError("Reading selected PDFs requires explicit IDs and no date filters.")
 
         resolve_document_versions(
             [],
