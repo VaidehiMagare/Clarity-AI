@@ -536,7 +536,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                     <div className="reply">{composer}</div>
                   </>
                 )}
-                <footer>Questions and excerpts go to Groq. Chats are saved to your account.</footer>
+                <footer>Chats are saved. Groq receives questions, excerpts and relevant chat context.</footer>
               </main>
               {drawer && (
                 <>
@@ -662,7 +662,7 @@ function Library({ user, sessionId, theme, dark, signOut }) {
                   Files stay in your account. Questions and relevant excerpts go to Groq for answers.
                   All documents uses the current versions of linked policies.
                   Select specific PDFs to read older versions or ask for a comparison.
-                  Saved answers and excerpts remain until you delete the chat. Each question stands alone.
+                  Saved answers and excerpts remain until you delete the chat. Follow-ups can use the previous exchange in this chat when the PDF selection is unchanged. Groq may receive part of that exchange to clarify your question.
                 </p>
               </div>
             </Dialog>

@@ -1,6 +1,7 @@
 """Application-level language model generation service."""
 
 from app.providers.llm import (
+    GroqProvider,
     LLMProvider,
     LLMResponseError,
     get_llm_provider,
@@ -15,6 +16,8 @@ async def generate_answer(
     system_prompt: str,
     user_prompt: str,
     provider: LLMProvider | None = None,
+    *,
+    response_schema: dict | None = None,
 ) -> str:
     """Generate and validate a language model answer."""
 
@@ -43,9 +46,13 @@ async def generate_answer(
     )
 
     # Delegate model-specific communication to the provider.
+    options = {}
+    if response_schema is not None and isinstance(active_provider, GroqProvider):
+        options["response_schema"] = response_schema
     answer = await active_provider.generate(
         system_prompt=system_prompt.strip(),
         user_prompt=user_prompt.strip(),
+        **options,
     )
 
     # Validate responses from every supported provider.

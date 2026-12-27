@@ -69,6 +69,8 @@ class GroqProvider:
         self,
         system_prompt: str,
         user_prompt: str,
+        *,
+        response_schema: dict | None = None,
     ) -> str:
         """Submit a prompt and return the generated answer."""
 
@@ -97,6 +99,18 @@ class GroqProvider:
             ),
             "stream": False,
         }
+
+        if response_schema is not None and self.settings.groq_model in {
+            "openai/gpt-oss-20b", "openai/gpt-oss-120b",
+        }:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "clarity_response",
+                    "strict": True,
+                    "schema": response_schema,
+                },
+            }
 
         try:
             # Limit the overall duration of the inference request.

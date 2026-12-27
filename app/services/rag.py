@@ -41,6 +41,28 @@ FALLBACK_ANSWER = (
 )
 
 
+# Keep length limits and citation validation in the local Pydantic models.
+ANSWER_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["claims"],
+    "properties": {
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["text", "source_ids"],
+                "properties": {
+                    "text": {"type": "string"},
+                    "source_ids": {"type": "array", "items": {"type": "integer"}},
+                },
+            },
+        },
+    },
+}
+
+
 class GeneratedClaim(BaseModel):
     """One factual statement produced by the language model."""
 
@@ -334,9 +356,15 @@ async def generate_rag_answer(
 
     # Step 5: Generate an answer using the language model.
     raw_answer = await generate_answer(
-        system_prompt=prompt.system_prompt,
+        system_prompt=(
+            prompt.system_prompt
+            + "\nGroup long lists by category. Use at most 30 concise claims. "
+            "Each claim needs nonempty text and at least one integer source ID. "
+            "Use an empty claims array for unsupported answers."
+        ),
         user_prompt=prompt.user_prompt,
         provider=llm_provider,
+        response_schema=ANSWER_SCHEMA,
     )
 
     warning_ids = frozenset(

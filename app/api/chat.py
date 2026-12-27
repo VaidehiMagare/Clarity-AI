@@ -31,6 +31,7 @@ from app.schemas.chat import (
 )
 from app.services.conversations import check_history, save_turn
 from app.services.embeddings import EmbeddingError
+from app.services.followup import contextual_query
 from app.services.rag import generate_rag_answer
 from app.services.streaming import stream_answer
 
@@ -71,7 +72,7 @@ async def chat_with_documents(
         result = await generate_rag_answer(
             db=db,
             user_id=current_user.id,
-            query=request.query,
+            query=await contextual_query(db, current_user.id, request, llm_provider),
             document_ids=request.document_ids,
             mode=request.mode,
             as_of=request.as_of,
@@ -165,7 +166,7 @@ async def stream_chat_with_documents(
         result = await generate_rag_answer(
             db=db,
             user_id=user_id,
-            query=request.query,
+            query=await contextual_query(db, user_id, request, llm_provider),
             document_ids=request.document_ids,
             mode=request.mode,
             as_of=request.as_of,
