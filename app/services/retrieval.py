@@ -41,6 +41,7 @@ async def retrieve_chunks(
     document_ids: Sequence[UUID] | None = None,
     limit: int = 5,
     provider: EmbeddingProvider | None = None,
+    exact_label: str | None = None,
 ) -> list[RetrievedChunk]:
     """Find relevant passages belonging to an authenticated user."""
 
@@ -130,6 +131,12 @@ async def retrieve_chunks(
     if document_ids is not None:
         statement = statement.where(
             DocumentChunk.document_id.in_(document_ids)
+        )
+
+    # Only chat requests opt in. The public semantic search retains its ranking.
+    if exact_label and exact_label.isascii() and exact_label.isalpha():
+        statement = statement.order_by(
+            DocumentChunk.content.op("~*")(rf"\m{exact_label}\M").desc()
         )
 
     # Lower distance means greater semantic similarity.

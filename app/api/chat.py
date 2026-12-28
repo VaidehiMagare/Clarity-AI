@@ -99,6 +99,7 @@ async def chat_with_documents(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The answer generation service is busy. Try again later.",
+            headers={"Retry-After": str(exc.retry_after)} if exc.retry_after else None,
         ) from exc
 
     except LLMResponseError as exc:

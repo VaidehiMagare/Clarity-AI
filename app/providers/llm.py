@@ -1,6 +1,8 @@
 """Asynchronous language model provider for ClarityAI."""
 
 import asyncio
+import math
+import time
 from functools import lru_cache
 from typing import Protocol
 
@@ -24,6 +26,8 @@ class LLMAuthenticationError(LLMError):
 
 class LLMRateLimitError(LLMError):
     """Raised when the provider rate limit is reached."""
+
+    retry_after: int | None = None
 
 
 class LLMTimeoutError(LLMError):
@@ -64,6 +68,7 @@ class GroqProvider:
 
         # Allows HTTP requests to be simulated during testing.
         self._transport = transport
+        self._resume_at = 0.0
 
     async def generate(
         self,
@@ -73,6 +78,12 @@ class GroqProvider:
         response_schema: dict | None = None,
     ) -> str:
         """Submit a prompt and return the generated answer."""
+
+        remaining = self._resume_at - time.monotonic()
+        if remaining > 0:
+            busy = LLMRateLimitError("Language model rate limit reached.")
+            busy.retry_after = math.ceil(remaining)
+            raise busy
 
         headers = {
             "Authorization": (
@@ -146,9 +157,15 @@ class GroqProvider:
             )
 
         if response.status_code == 429:
-            raise LLMRateLimitError(
-                "Language model rate limit reached."
-            )
+            busy = LLMRateLimitError("Language model rate limit reached.")
+            try:
+                delay = float(response.headers.get("Retry-After", "0"))
+            except ValueError:
+                delay = 0
+            if math.isfinite(delay) and 0 < delay <= 86400:
+                busy.retry_after = math.ceil(delay)
+                self._resume_at = max(self._resume_at, time.monotonic() + delay)
+            raise busy
 
         if response.status_code >= 500:
             raise LLMUnavailableError(

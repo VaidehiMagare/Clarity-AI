@@ -76,6 +76,8 @@ def error_event(error: Exception) -> str:
     elif isinstance(error, LLMRateLimitError):
         code = "provider_busy"
         message = "The AI service is busy. Try again later."
+        if error.retry_after:
+            message = f"The AI service is busy. Retry in {error.retry_after} seconds."
 
     elif isinstance(error, LLMResponseError):
         code = "invalid_provider_response"

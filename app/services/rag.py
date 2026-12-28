@@ -25,6 +25,7 @@ from app.services.context_selection import (
     select_context,
 )
 from app.services.llm import generate_answer
+from app.services.policy_history import asks_for_history, matching_history
 from app.services.prompt_builder import build_grounded_prompt
 from app.services.version_resolution import (
     VersionCandidate,
@@ -273,6 +274,15 @@ async def generate_rag_answer(
 
     config = settings or RAGSettings()
 
+    auto_history = (
+        mode == VersionMode.CURRENT and document_ids is None and not read_selected
+        and as_of is None and comparison_start is None and comparison_end is None
+        and asks_for_history(query)
+    )
+    if auto_history:
+        mode = VersionMode.COMPARE
+        comparison_end = date.today()
+
     # Step 1: Retrieve eligible document passages.
     retrieval = await retrieve_versioned_chunks(
         db=db,
@@ -288,6 +298,13 @@ async def generate_rag_answer(
         **({"read_selected": True} if read_selected else {}),
     )
 
+    if auto_history and any(d.version for d in retrieval.documents):
+        retrieval = matching_history(retrieval)
+    if auto_history and not any(d.version for d in retrieval.documents):
+        # A standalone document can describe a timeline in its own text.
+        mode = VersionMode.CURRENT
+        comparison_end = None
+
     if not retrieval.chunks:
         return fallback_answer()
 
@@ -295,6 +312,7 @@ async def generate_rag_answer(
     context = select_context(
         retrieval.chunks,
         settings=config,
+        **({"field_query": query} if read_selected and len(document_ids or ()) == 1 else {}),
     )
 
     if not context.has_context:
@@ -358,6 +376,9 @@ async def generate_rag_answer(
     raw_answer = await generate_answer(
         system_prompt=(
             prompt.system_prompt
+            + ("\nDescribe the requested timeline chronologically. Cite each version "
+               "and preserve its effective date and exact values. Do not invent changes."
+               if auto_history else "")
             + "\nGroup long lists by category. Use at most 30 concise claims. "
             "Each claim needs nonempty text and at least one integer source ID. "
             "Use an empty claims array for unsupported answers."

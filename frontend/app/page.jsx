@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { request, readAnswer, restoreSession } from "../lib/api";
 import { historyList, restoreChat, rememberChat, lastChat } from "../lib/history";
+import { inventoryQuestion, inventoryText } from "../lib/documentTools";
 import { chatBody } from "../lib/chatBody";
 import PdfPreview from "../components/PdfPreview";
 import VersionForm from "../components/VersionForm";
@@ -311,6 +312,11 @@ function Library({ user, sessionId, theme, dark, signOut }) {
         setMessages(prev => [...prev.slice(0, -1), { ...reply, ...fields }]);
     }
     try {
+      if (inventoryQuestion(q)) {
+        const rows = await request("/documents", sessionId, { signal: abort.signal });
+        replace({ text: inventoryText(rows, scope), busy: false, inventory: true });
+        return;
+      }
       let remoteId = active.remoteId;
       if (!remoteId) {
         const created = await request("/conversations", sessionId, {

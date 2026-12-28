@@ -171,8 +171,18 @@ def build_grounded_prompt(
         "passages": passages,
     }
 
+    hints = []
+    words = set(query.lower().strip(" ?.!").split())
+    if words & {"gpa", "cgpa", "amount", "salary", "percentage", "score"}:
+        hints.append("Report the exact value, including its scale or units. Never infer a missing value.")
+    if words & {"worked", "technologies", "responsibilities", "skills", "employer"}:
+        hints.append("Limit the answer to the requested person and employer. Omit unrelated roles and projects.")
+    if words & {"methodology", "findings", "limitations", "results"}:
+        hints.append("Separate reported findings from proposals or expected outcomes.")
+    if words & {"compare", "difference", "differences"}:
+        hints.append("Identify the source for each side of the comparison.")
     return GroundedPrompt(
-        system_prompt=SYSTEM_PROMPT + (
+        system_prompt="\n".join([SYSTEM_PROMPT, *hints]) + (
             "\nSELECTED mode reports only what the chosen PDFs say. "
             "For versioned policies, identify the version or effective date in each claim. "
             "Do not assert that a selected version is current. If a requested year "

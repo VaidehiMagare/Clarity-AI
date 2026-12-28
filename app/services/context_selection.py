@@ -7,6 +7,7 @@ from uuid import UUID
 
 from app.core.config import RAGSettings
 from app.services.retrieval import RetrievedChunk
+from app.services.fields import contains_label, direct_field, field_label
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +59,8 @@ def normalize_passage(content: str) -> str:
 def select_context(
     chunks: Sequence[RetrievedChunk],
     settings: RAGSettings | None = None,
+    *,
+    field_query: str = "",
 ) -> SelectedContext:
     """Select relevant, non-duplicated passages for RAG."""
 
@@ -77,6 +80,14 @@ def select_context(
             highest_similarity=None,
         )
 
+    # Only a direct field lookup in one explicitly selected file may
+    # use literal evidence alone. Preserve the actual cosine score.
+    label = field_label(field_query)
+    if label and direct_field(field_query):
+        matches = [c for c in valid_chunks if contains_label(c.content, label)]
+        if matches:
+            valid_chunks = matches
+
     # Rank passages from highest to lowest similarity.
     ranked_chunks = sorted(
         valid_chunks,
@@ -87,11 +98,15 @@ def select_context(
     highest_similarity = ranked_chunks[0].similarity
 
     # Avoid generation when even the best match is too weak.
-    if highest_similarity < config.rag_min_similarity:
+    literal = label and direct_field(field_query) and contains_label(ranked_chunks[0].content, label)
+    if highest_similarity < config.rag_min_similarity and not literal:
         return SelectedContext(
             passages=(),
             highest_similarity=highest_similarity,
         )
+
+    if label:
+        ranked_chunks.sort(key=lambda chunk: not contains_label(chunk.content, label))
 
     # Group identical passages while retaining all source locations.
     grouped_chunks: dict[str, list[RetrievedChunk]] = {}

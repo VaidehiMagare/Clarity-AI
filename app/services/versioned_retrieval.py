@@ -16,6 +16,7 @@ from app.models import (
     DocumentVersion,
 )
 from app.providers.embeddings import EmbeddingProvider
+from app.services.fields import field_label
 from app.services.retrieval import (
     MAX_RETRIEVAL_LIMIT,
     RetrievedChunk,
@@ -316,6 +317,7 @@ async def retrieve_versioned_chunks(
         for document in eligible
     ]
 
+    label = field_label(query) if read_selected and len(eligible_ids) == 1 else None
     chunks = await retrieve_chunks(
         db=db,
         user_id=user_id,
@@ -323,6 +325,7 @@ async def retrieve_versioned_chunks(
         document_ids=eligible_ids,
         limit=limit,
         provider=provider,
+        **({"exact_label": label} if label else {}),
     )
 
     return VersionedRetrieval(

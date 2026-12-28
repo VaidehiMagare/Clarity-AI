@@ -16,6 +16,7 @@ import {
   Map,
   X,
 } from "lucide-react";
+import { pageLinks } from "../lib/documentTools";
 import { IconButton } from "./Controls";
 import { Wave, Logo } from "./Artwork";
 
@@ -238,13 +239,14 @@ export function Thread({ messages, openSource }) {
             {!m.busy && (
               <>
                 <div className="citations">
-                  {m.sources.map((s, k) => (
-                    <button key={k} onClick={() => openSource(m, k)}>
+                  {pageLinks(m.sources).map((s, k) => (
+                    <button key={k} onClick={() => openSource(m, s.index)}>
                       <BookOpen />
-                      {s.name} · p. {s.page}
+                      {s.label} · p. {s.page}
                     </button>
                   ))}
                 </div>
+                {m.inventory && <small>Live file list · excluded from saved chat history</small>}
                 <CopyAnswer text={m.text} />
               </>
             )}
@@ -257,6 +259,7 @@ export function Thread({ messages, openSource }) {
 
 export function Sources({ selection, close, choose, preview }) {
   const list = selection?.message.sources || [];
+  const pages = pageLinks(list);
   const current = list[selection?.index];
   const active = useRef(null);
   useEffect(() => {
@@ -265,7 +268,7 @@ export function Sources({ selection, close, choose, preview }) {
   return (
     <aside className="sources">
       <header className="row between">
-        <h2>Sources {list.length > 0 && <small>{list.length}</small>}</h2>
+        <h2>Sources {list.length > 0 && <small>{pages.length} {pages.length === 1 ? "page" : "pages"}</small>}</h2>
         <IconButton label="Close sources" onClick={close}>
           <X />
         </IconButton>
@@ -296,7 +299,7 @@ export function Sources({ selection, close, choose, preview }) {
             >
               <span className="row">
                 <span className="citeNo">{s.id}</span>
-                <span>{s.name}</span>
+                <span>{pages.find(p => p.documentId === s.documentId && p.page === s.page)?.label || s.name}</span>
               </span>
               <small>
                 Page {s.page} · {s.title}
