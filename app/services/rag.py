@@ -24,6 +24,7 @@ from app.services.context_selection import (
     SelectedContext,
     select_context,
 )
+from app.services.document_overview import load_overview, overview_intent
 from app.services.llm import generate_answer
 from app.services.policy_history import asks_for_history, matching_history
 from app.services.prompt_builder import build_grounded_prompt
@@ -284,19 +285,39 @@ async def generate_rag_answer(
         comparison_end = date.today()
 
     # Step 1: Retrieve eligible document passages.
-    retrieval = await retrieve_versioned_chunks(
-        db=db,
-        user_id=user_id,
-        query=query,
-        document_ids=document_ids,
-        mode=mode,
-        as_of=as_of,
-        comparison_start=comparison_start,
-        comparison_end=comparison_end,
-        limit=config.rag_retrieval_limit,
-        provider=embedding_provider,
-        **({"read_selected": True} if read_selected else {}),
-    )
+    intent = None
+    extra = ""
+    sampled = False
+    if mode == VersionMode.CURRENT and all(d is None for d in (as_of, comparison_start, comparison_end)):
+        intent = overview_intent(query)
+    if intent:
+        retrieval, sampled = await load_overview(
+            db, user_id, document_ids, read_selected, intent,
+            min(config.rag_max_context_chunks, config.rag_retrieval_limit),
+        )
+        if len(retrieval.documents) > 1 or len(set(document_ids or ())) > 1:
+            return RAGAnswer("Please select one PDF and ask again.", (), False)
+        if intent == "title":
+            extra = ("Return only the explicit printed title or heading in the opening "
+                     "passages, verbatim. Never infer a title from a filename. "
+                     "If no title is visible, return an empty claims array.")
+        else:
+            extra = ("Summarize the document type, purpose and key facts supported by "
+                     "the excerpts. Cite each claim. Do not assume missing details.")
+    else:
+        retrieval = await retrieve_versioned_chunks(
+            db=db,
+            user_id=user_id,
+            query=query,
+            document_ids=document_ids,
+            mode=mode,
+            as_of=as_of,
+            comparison_start=comparison_start,
+            comparison_end=comparison_end,
+            limit=config.rag_retrieval_limit,
+            provider=embedding_provider,
+            **({"read_selected": True} if read_selected else {}),
+        )
 
     if auto_history and any(d.version for d in retrieval.documents):
         retrieval = matching_history(retrieval)
@@ -312,6 +333,7 @@ async def generate_rag_answer(
     context = select_context(
         retrieval.chunks,
         settings=config,
+        **({"ordered_evidence": True} if intent else {}),
         **({"field_query": query} if read_selected and len(document_ids or ()) == 1 else {}),
     )
 
@@ -376,6 +398,9 @@ async def generate_rag_answer(
     raw_answer = await generate_answer(
         system_prompt=(
             prompt.system_prompt
+            + "\n" + extra
+            + "\nOnly attribute a development location when directly supported. "
+            "An exam venue, host or course provider alone is insufficient."
             + ("\nDescribe the requested timeline chronologically. Cite each version "
                "and preserve its effective date and exact values. Do not invent changes."
                if auto_history else "")
@@ -394,9 +419,18 @@ async def generate_rag_answer(
     )
 
     # Step 6: Validate the returned citation references.
-    return validate_generated_answer(
+    result = validate_generated_answer(
         warning_ids=warning_ids,
         raw_answer=raw_answer,
         context=context,
         versions=versions,
     )
+    if intent == "summary" and sampled and result.has_answer:
+        return RAGAnswer("Overview based on sampled excerpts.\n\n" + result.answer,
+                         result.citations, True)
+    if intent == "title" and not result.has_answer:
+        return RAGAnswer(
+            "I couldn't verify a printed title in the opening text. Uploaded filename: "
+            + retrieval.chunks[0].filename, (), False,
+        )
+    return result

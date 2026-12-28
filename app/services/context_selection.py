@@ -1,6 +1,7 @@
 """Relevance filtering and context selection for RAG."""
 
 import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -61,6 +62,7 @@ def select_context(
     settings: RAGSettings | None = None,
     *,
     field_query: str = "",
+    ordered_evidence: bool = False,
 ) -> SelectedContext:
     """Select relevant, non-duplicated passages for RAG."""
 
@@ -88,6 +90,21 @@ def select_context(
         if matches:
             valid_chunks = matches
 
+    # A named development-location lookup still requires both literal anchors.
+    location = re.fullmatch(
+        r"where (?:is|was) ([\w-]+(?: [\w-]+){0,7}) developed(?: at)?[ ?.]*",
+        " ".join(field_query.casefold().split()),
+    )
+    anchored = []
+    if location:
+        subject = re.compile(r"\b" + re.escape(location[1]) + r"\b")
+        for chunk in valid_chunks:
+            text = " ".join(chunk.content.casefold().split())
+            if subject.search(text) and re.search(r"\bdeveloped\b", text):
+                anchored.append(chunk)
+        if anchored:
+            valid_chunks = anchored
+
     # Rank passages from highest to lowest similarity.
     ranked_chunks = sorted(
         valid_chunks,
@@ -99,7 +116,7 @@ def select_context(
 
     # Avoid generation when even the best match is too weak.
     literal = label and direct_field(field_query) and contains_label(ranked_chunks[0].content, label)
-    if highest_similarity < config.rag_min_similarity and not literal:
+    if highest_similarity < config.rag_min_similarity and not (literal or ordered_evidence or anchored):
         return SelectedContext(
             passages=(),
             highest_similarity=highest_similarity,
