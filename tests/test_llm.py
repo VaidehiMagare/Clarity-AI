@@ -136,6 +136,7 @@ async def test_request_payload():
         payload = json.loads(request.content)
 
         assert payload["model"] == "openai/gpt-oss-20b"
+        assert payload["temperature"] == 0.1
         assert payload["max_completion_tokens"] == 512
         assert payload["stream"] is False
 

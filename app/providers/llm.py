@@ -95,6 +95,7 @@ class GroqProvider:
 
         payload = {
             "model": self.settings.groq_model,
+            "temperature": 0.1,
             "messages": [
                 {
                     "role": "system",
