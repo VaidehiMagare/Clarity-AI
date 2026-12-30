@@ -54,7 +54,22 @@ Open [ClarityAI](http://127.0.0.1:3000), register, sign in and upload a text-bas
 
 ### Existing Windows workspace
 
-From PowerShell at the repository root, run `. .\\Start-ClarityAI.ps1` and then `ragpython -m uvicorn app.main:app --reload`. Use a separate terminal for the frontend. Reuse a running server on the expected port.
+For repeat starts, open Docker Desktop and run the [launcher](Launch-ClarityAI.ps1) from the repository root in Windows PowerShell 5.1 or PowerShell 7.
+
+```powershell
+.\Launch-ClarityAI.ps1
+```
+
+The launcher checks PostgreSQL and database connectivity, starts or reuses FastAPI on port 8000 and Next.js on port 3000, then opens [ClarityAI](http://127.0.0.1:3000). Use `.\Launch-ClarityAI.ps1 -NoBrowser` to skip opening the browser. Keep the server windows open while you work. Press Ctrl+C in each server window to stop it.
+
+**First run on another Windows machine:** Complete the environment and database setup above. The [startup helper](Start-ClarityAI.ps1) assumes the `Ubuntu` WSL distribution and `/home/vaidehi/.venvs/clarityai/bin/python`. Check that `$distro` and `$python` match your setup. The launcher runs Next.js on Windows, so install Node.js on Windows and run `npm ci` in `frontend` from PowerShell.
+
+To run only the backend from PowerShell, use the following commands. The leading dot and space load `ragpython` into the current shell.
+
+```powershell
+. .\Start-ClarityAI.ps1
+ragpython -m uvicorn app.main:app --reload
+```
 
 ## API overview
 
